@@ -20,72 +20,197 @@ def video_file(d,zoom,model):
     pad=""
     if model:
         pad=f",tpad=start={model['video_pad']}:stop={model['frames']},trim=end_frame={model['frames']},setpts=PTS-STARTPTS"
-    ff("-threads","2","-filter_threads","2","-xerror","-i",zoom,"-map","0:v:0","-an","-vf","fps=30,scale=1920:1080:force_original_aspect_ratio=decrease,pad=1920:1080:(ow-iw)/2:(oh-ih)/2,setsar=1"+pad,
+    ff("-threads","2","-filter_threads","2","-xerror","-i",zoom,"-map","0:v:0","-an","-vf","fps=60,scale=1920:1080:force_original_aspect_ratio=decrease,pad=1920:1080:(ow-iw)/2:(oh-ih)/2,setsar=1"+pad,
        "-c:v","libx264","-threads","3","-preset","veryfast","-crf","17","-pix_fmt","yuv420p",video)
 
-def export_timeline(d, audio, keep, marks, zoom, shift, dest, model=None, colors=None):
-    total = sum(b-a for a,b in keep)
-    root = ET.Element("fcpxml",version="1.8")
-    sub = ET.SubElement
-    res = sub(root,"resources")
-    sub(res,"format",id="r1",name="FFVideoFormat1080p30",frameDuration=time(1),width="1920",height="1080")
-    project = sub(sub(sub(root,"library"),"event",name="編集"),"project",name="編集")
-    seq = sub(project,"sequence",format="r1",duration=time(total),tcStart="0s",tcFormat="NDF",
-              audioLayout="stereo",audioRate="48k")
-    spine = sub(seq,"spine")
-    tracks, sources = [], []
+def write_xml(d,title,tracks,marks,total):
+    # 無音の主ストーリーに各レーンを接続。空きは接続を作らず表す。
+    from pathlib import Path
+    sub=ET.SubElement
+    root=ET.Element("fcpxml",version="1.8")
+    res=sub(root,"resources")
+    sub(res,"format",id="r1",name="FFVideoFormat1080p60",frameDuration=time(1),width="1920",height="1080")
+    project=sub(sub(sub(root,"library"),"event",name=title),"project",name=title)
+    seq=sub(project,"sequence",format="r1",duration=time(total),tcStart="0s",tcFormat="NDF",audioLayout="stereo",audioRate="48k")
+    parent=sub(sub(seq,"spine"),"gap",name=title,start="0s",offset="0s",duration=time(total))
+    ids={}
+    lane=0
+    for track in tracks:
+        video=track['kind']=='Video'
+        if not video:lane-=1
+        pos=0
+        for clip in track['children']:
+            r=clip['source_range']
+            n=r['duration']['value']
+            if clip['OTIO_SCHEMA']=='Clip.2':
+                ref=clip['media_references']['DEFAULT_MEDIA']
+                path=Path(ref['target_url'])
+                if path not in ids:
+                    ids[path]='a'+str(len(ids))
+                    attr=dict(hasVideo="1",format="r1") if video else dict(hasAudio="1",audioSources="1",audioChannels="1",audioRate="48000")
+                    sub(res,'asset',id=ids[path],name=path.name,src=path.as_uri(),start="0s",
+                        duration=time(ref['available_range']['duration']['value']),**attr)
+                sub(parent,'asset-clip',ref=ids[path],name=track['name'],lane=str(1 if video else lane),offset=time(pos),
+                    start=time(r['start_time']['value']),duration=time(n),enabled='1' if track['enabled'] and clip.get('enabled',True) else '0')
+            pos+=n
+        if pos>total:stop('タイムラインの長さが一致しません。')
+    for frame,label in marks:sub(parent,'marker',start=time(frame),duration=time(1),value=label)
+    (d/(title+'.fcpxml')).write_bytes(b'<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE fcpxml>\n'+ET.tostring(root,encoding="utf-8"))
+
+
+
+def mono(tr):
+    if tr.get('kind')!='Audio':return
+    tr.setdefault('metadata',{}).setdefault('Resolve_OTIO',{})['Audio Type']='Mono'
+    for c in tr['children']:
+        if c['OTIO_SCHEMA'].startswith('Clip.'):
+            c.setdefault('metadata',{}).setdefault('Resolve_OTIO',{})['Channels']=[
+                {'Source Channel ID':0,'Source Track ID':0}]
+
+
+def clip(path,count,start,n):
+    if start<0 or start+n>count:stop('タイムラインの素材範囲が不足しています。')
+    ref=dict(OTIO_SCHEMA='ExternalReference.1',target_url=str(path.absolute()),available_range=span(0,count))
+    item=dict(OTIO_SCHEMA='Clip.2',name=path.name,media_references={'DEFAULT_MEDIA':ref},
+              active_media_reference_key='DEFAULT_MEDIA',source_range=span(start,n),markers=[])
+    return item
+
+
+def track(name,kind='Audio',enabled=True):
+    return dict(OTIO_SCHEMA='Track.1',name=name,enabled=enabled,kind=kind,children=[])
+
+
+def put(tr,pos,item,n):
+    if item is None:return
+    last=tr.get('_end',0)
+    if pos<last:stop('同じトラックで音が重なっています。')
+    if pos>last:tr['children'].append(dict(OTIO_SCHEMA='Gap.1',source_range=span(0,pos-last)))
+    tr['children'].append(item)
+    tr['_end']=pos+n
+
+
+def save_pair(d,title,tracks,marks,total):
+    # 同じ位置の印は統合し、すべての番号を保持。
+    merged={}
+    occupied={f for f,_,_,_ in marks}
+    for f,n,label,color in marks:
+        if f in merged and merged[f]['color']!=color.upper():
+            # 詰めた結果同じコマに集まった異色の印だけ、近くの空きへ。
+            for delta in range(1,total):
+                free=next((x for x in (f+delta,f-delta) if 0<=x<total and x not in occupied),None)
+                if free is not None:
+                    occupied.add(free)
+                    f=free
+                    n=min(n,total-f)
+                    break
+        if f in merged:
+            merged[f]['name']+=' ／ '+label
+            merged[f]['marked_range']['duration']['value']=max(n,merged[f]['marked_range']['duration']['value'])
+        else:merged[f]=dict(OTIO_SCHEMA='Marker.2',name=label,color=color.upper(),marked_range=span(f,n))
+    for tr in tracks:
+        tr.pop('_end',None)
+        mono(tr)
+    stack=dict(OTIO_SCHEMA='Stack.1',children=tracks,markers=[merged[x] for x in sorted(merged)])
+    save(d/(title+'.otio'),dict(OTIO_SCHEMA='Timeline.1',name=title,global_start_time=rational(0),tracks=stack))
+    write_xml(d,title,tracks,[(x,y['name']) for x,y in merged.items()],total)
+
+
+# この3群は採否を色で示さず、印の文面に現在の状態を残す。
+EXTRA_MARKS={'足踏み':'Purple','言葉待ち':'Purple','脱線':'Purple','発話の間':'Magenta'}
+NOISE_MARK='Red'
+
+
+def build(d,source,paths,audio,keep,total,rows,state,m,o,marks,colors,fix,patches,c,zoom):
+    import standard,review
+    title=standard.title(o.episode)
+    delay=round(c['MP3再生遅れ秒']*FPS)
+    main=[];preview=[];labels=[];sources=[]
     if zoom:
-        if shift is None:
-            stop("音声の0秒に対応する映像の秒数を設定してください")
-        video = dest/"映像のみ.mp4"
-        count = int(probe(video,"v")[0]["nb_frames"])
-        offset = round(shift*FPS)
-        if keep[0][0]+offset<0 or keep[-1][1]+offset>count:
-            stop("残す区間の映像が不足。ずれの符号・録画の長さを確認し、足りなければ音声だけで再実行")
-        sources.append((video,count,"Video"))
-    for p in audio:
-        stream,_=probe(p)
-        count,rest=divmod(int(stream["duration_ts"]),48000//FPS)
-        if stream["time_base"]!="1/48000" or rest or count<keep[-1][1] or (model and count!=model["frames"]):
-            stop("全編の音声の長さを確認してください")
-        sources.append((p,count,"Audio"))
-    for i,(path,length,kind) in enumerate(sources):
-        attr = dict(hasVideo="1",format="r1") if kind=="Video" else dict(hasAudio="1",audioSources="1",audioChannels="1",audioRate="48000")
-        sub(res,"asset",id=f"a{i}",name=path.name,src=(dest/path.name).as_uri(),start="0s",duration=time(length),**attr)
-        tracks.append(dict(OTIO_SCHEMA="Track.1",kind=kind,name=path.stem,children=[]))
-    cur = 0
-    for a,b in keep:
-        n = b-a
-        parent = None
-        for i,(path,length,kind) in enumerate(sources):
-            src = a+offset if kind=="Video" else a
-            extra = dict(lane=str(-i)) if i else {}
-            if kind=="Audio":
-                extra["audioRole"]="dialogue"
-            clip = sub(spine if i==0 else parent,"asset-clip",ref=f"a{i}",name=path.name,
-                       offset=time(anchor if i else cur),start=time(src),duration=time(n),**extra)
-            if i==0:
-                parent,anchor = clip,src
-            media = dict(OTIO_SCHEMA="ExternalReference.1",target_url=str((dest/path.name).absolute()),available_range=span(0,length))
-            tracks[i]["children"].append(dict(OTIO_SCHEMA="Clip.2",name=path.name,media_references={"DEFAULT_MEDIA":media},
-                                               active_media_reference_key="DEFAULT_MEDIA",
-                                               source_range=span(src,n),markers=[]))
-        for frame,label in marks:
-            if cur<=frame<cur+n:
-                t = anchor+frame-cur
-                sub(parent,"marker",start=time(t),duration=time(1),value=label)
-        cur += n
-    (d/"編集.fcpxml").write_bytes(b'<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE fcpxml>\n'+ET.tostring(root,encoding="utf-8"))
-    # Resolveは同じフレームの印を上書きする。元位置を予約して隣の空きだけ使う。
-    reserved={f for f,_ in marks}
-    markers={}
-    for (frame,label),color in zip(marks,colors or ["YELLOW"]*len(marks)):
-        pos=frame
-        if pos in markers:
-            pos=next((x for x in (frame+1,frame-1) if 0<=x<total and x not in reserved and x not in markers),None)
-            if pos is None:
-                markers[frame]["name"]+=" ／ "+label
-                continue
-        markers[pos]=dict(OTIO_SCHEMA="Marker.2",name=label,color=color,marked_range=span(pos,1))
-    save(d/"編集.otio",dict(OTIO_SCHEMA="Timeline.1",name="編集",global_start_time=rational(0),
-                         tracks=dict(OTIO_SCHEMA="Stack.1",children=tracks,markers=[markers[f] for f in sorted(markers)])))
+        p=source/'映像のみ.mp4'
+        count=int(probe(p,'v')[0]['nb_frames'])
+        shift=round(c['映像の開始秒']*FPS)
+        for out,parts in ((main,[(0,total)]),(preview,keep)):
+            tr=track(p.stem,'Video')
+            pos=0
+            for a,b in parts:
+                put(tr,pos,clip(p,count,a+shift,b-a),b-a)
+                pos+=b-a
+            out.append(tr)
+    cut=[]
+    public=state.get('表示番号',range(1,len(rows)+1))
+    for n,(s,t,k,v,reason) in enumerate(rows,1):
+        a,b=max(0,round(s*FPS)),min(total,round(t*FPS))
+        target=o.targets.get(id(rows[n-1]))
+        proposed=v=='切る' or (target and str(n) not in state['保留'])
+        if proposed:cut.append((a,b,k,target if v!='切る' else None))
+        label='切る案' if proposed else '戻した' if v=='戻した' else '未採用'
+        text=f"カット{public[n-1]} {label}：{review.kind_label(m,k,s,t)}　{reason}"
+        color=EXTRA_MARKS.get(k,c['印の色'].get(k,'Blue') if proposed else 'Yellow')
+        if b>a:labels.append((a,b-a,text,color))
+        marks[n-1]=(marks[n-1][0],text)
+        colors[n-1]=color
+    for n,(s,t,k,name,_,action,_) in enumerate(m['雑音'],1):
+        import math
+        a,b=math.floor(s*FPS),min(total,math.ceil(t*FPS))
+        selected=state['雑音'].get(str(n),'未選択')
+        if selected=='切る':cut.append((a,b,k,None))
+        colors[len(rows)+n-1]=NOISE_MARK
+        labels.append((a,b-a,f'雑音{n} {name} {k} {selected} {action}',NOISE_MARK))
+    kinds={}
+    cuts_out=[];repairs_out=[]
+    for i,path in enumerate(paths):
+        base=source/audio[i].name
+        offset=delay if base.suffix=='.mp3' else 0
+        repair=source/fix[i].name
+        ranges=patches.get(path.name,[])
+        sources.append(dict(label=path.stem,file=base.name,original=f"補修用{i+1:02d}."+("flac" if base.suffix==".mp3" else "wav"),raw=repair.name,offset=offset))
+        for full,out in ((True,main),(False,preview)):
+            voice=track(path.stem)
+            removed=track(path.stem+'_cut',enabled=False)
+            patched=track(path.stem+'_補修')
+            pos=0
+            for left,right in ([(0,total)] if full else keep):
+                bounds={left,right}
+                for a,b,*_ in ranges+cut:
+                    if left<a<right:bounds.add(a)
+                    if left<b<right:bounds.add(b)
+                points=sorted(bounds)
+                for a,b in zip(points,points[1:]):
+                    hits=[(min(b,r)-max(a,l),k) for l,r,k,target in cut if (target is None or target==path.name) and l<=a<r]
+                    patch=any(l<=a<r for l,r in ranges)
+                    tr=removed if hits else patched if patch else voice
+                    if full and hits:kinds[i,a]=max(hits)[1]
+                    if full or not hits:
+                        chosen=clip(repair,total,a,b-a) if patch else clip(base,total+offset,a+offset,b-a)
+                        put(tr,pos,chosen,b-a)
+                    pos+=b-a
+            out.append(voice)
+            if full:
+                cuts_out.append(removed)
+                repairs_out.append(patched)
+            elif patched['children']:out.append(patched)
+    main.extend(cuts_out)
+    main.extend(repairs_out)
+    main.append(track('M'))
+    import overlap
+    if c.get('片側ミュート候補'):
+        suggestions=overlap.cyan(audio,[p.stem for p in paths],cut,total)
+        labels.extend(suggestions)
+        for a,n,label,col in suggestions:
+            pos=0
+            for l,r in keep:
+                if l<=a and a+n<=r:
+                    marks=marks+[(pos+a-l,label)]
+                    colors=colors+[col]
+                    break
+                pos+=r-l
+    save_pair(d,title,main,labels,total)
+    save_pair(d,title+' プレビュー',preview,[(x,1,label,col) for (x,label),col in zip(marks,colors)],sum(b-a for a,b in keep))
+    save(d/'配置.json',dict(title=title,frames=total,fps=FPS,sources=sources))
+    import drp
+    moves=None
+    if getattr(o,'profile',{}).get('場所')=='別々' and len(paths)>1:
+        moves=overlap.current(source,d,dict(title=title,sources=sources))
+        if moves is not None and overlap.cached(source).get('方式')==2:o.overlap_note=overlap.summary(overlap.cached(source))
+        if moves:o.overlap_note=getattr(o,'overlap_note','')+f'「{title} かぶりほどき」に{len(moves)}か所の移動を緑の印で示しました。'
+    drp.export(d,source.absolute(),title,len(paths),c.get("クリップ色",{}),kinds,moves)

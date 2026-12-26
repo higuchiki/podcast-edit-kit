@@ -4,18 +4,18 @@ import math
 import sound,speech
 
 def envelope(track,keep,file):
-    # 300Hzなら1フレームがちょうど10点。発声前200ms・後300msは等倍。
-    n=keep[-1][1]*10
+    # 300Hzなら1フレームがちょうど5点。発声前200ms・後300msは等倍。
+    n=keep[-1][1]*5
     gain=array('f',[.20])*(n+301)
-    for a,b in speech.padded(track,keep[-1][1]/30):
-        i,j=10*a,10*b
+    for a,b in speech.padded(track,keep[-1][1]/sound.FPS):
+        i,j=5*a,5*b
         gain[i:j]=array('f',[1])*(j-i)
         for k in range(1,46):
             v=.6+.4*math.cos(math.pi*k/45)
             if i>=k:gain[i-k]=max(gain[i-k],v)
             gain[j+k-1]=max(gain[j+k-1],v)
     with file.open('wb') as f:
-        for a,b in keep:gain[10*a:10*b].tofile(f)
+        for a,b in keep:gain[5*a:5*b].tofile(f)
         (array('f',[gain[n-1]])*300).tofile(f)
 
 def balance(src,out,track,keep):

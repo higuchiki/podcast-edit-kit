@@ -4,6 +4,27 @@ import csv,re,math
 from array import array
 import sound
 
+_NUMBERS=r'\d+(?:\s*[〜～~–—\-、,]\s*\d+)*'
+_LINE=re.compile(r'(?:第?'+_NUMBERS+r'\s*行目?|行(?:番号)?\s*[:：]?\s*'+_NUMBERS+r'(?:行目)?)')
+
+def has_line(text):
+    return bool(_LINE.search(text or ''))
+
+def clean_reason(text,segs=()):
+    # 旧版の独立した先頭ラベルだけは外す。文中の参照は名詞句のまま残す。
+    if not has_line(text):return text
+    label=r'(?:[（(]'+_LINE.pattern+r'[）)]|'+_LINE.pattern+r'(?:[：:、]|\s+))'
+    if not segs:
+        text=re.sub(r'^\s*'+label+r'\s*(?![にでをはがのとから])(?=\S)', '', text)
+    def phrase(m):
+        ids=[int(n) for n in re.findall(r'\d+',m[0])]
+        if max(ids)>=len(segs):return '該当する発言'
+        times=display(segs[ids[0]]['start'])
+        if len(ids)>1:times+='〜'+display(segs[ids[-1]]['end'])
+        return '発言（'+times+'）'
+    return _LINE.sub(phrase,text)
+
+
 def display(x):
     minutes,tenths=divmod(round(max(0,x)*10),600)
     return f'{minutes}:{tenths/10:04.1f}'
@@ -27,7 +48,7 @@ def original(track,t):
 
 def inspect(row,segs,m):
     s,t,k=row[:3]
-    a,b=round(s*30)/30,round(t*30)/30
+    a,b=round(s*sound.FPS)/sound.FPS,round(t*sound.FPS)/sound.FPS
     hits=[g for g in segs if g['start']<b and g['end']>a]
     words=set()
     sounds=set()
@@ -135,20 +156,20 @@ def quiet_voices(d,paths,pauses):
     return {k:'、'.join(v) for k,v in result.items()}
 
 
-def lists(d,rows,info,m,pauses,segs,quiet):
+def lists(d,rows,info,m,pauses,segs,quiet,public):
     content=[];gaps=[]
     for n,r in enumerate(rows,1):
         s,t,k,v,why=r
-        a,b=round(s*30),round(t*30)
-        inside=[(round(y*30)-round(x*30),j) for j,(x,y,*_) in enumerate(rows,1)
-                if round(x*30)<=a and b<=round(y*30) and (round(x*30)<a or b<round(y*30))]
-        owner=f'{min(inside)[1]}番の範囲に含まれる' if inside and 'に含まれて' not in v else ''
+        a,b=round(s*sound.FPS),round(t*sound.FPS)
+        inside=[(round(y*sound.FPS)-round(x*sound.FPS),j) for j,(x,y,*_) in enumerate(rows,1)
+                if round(x*sound.FPS)<=a and b<=round(y*sound.FPS) and (round(x*sound.FPS)<a or b<round(y*sound.FPS))]
+        owner=f'{public[min(inside)[1]-1]}番の範囲に含まれる' if inside and 'に含まれて' not in v else ''
         mark=quiet.get((s,t),'') if k in ('無音','発話の間') else '' 
         first,last,risk=info[tuple(r[:3])]
         duration=pauses.get((s,t)) if k in ('無音','発話の間') else None
         label=kind_label(m,k,s,t)
         prev,nxt=context(segs,s,t) if duration else ("","")
-        item=[n,v,label,display(s),display(t),duration and round(duration,3),round((round(t*30)-round(s*30))/30,3),
+        item=[public[n-1],v,label,display(s),display(t),duration and round(duration,3),round((round(t*sound.FPS)-round(s*sound.FPS))/sound.FPS,3),
               first,last,risk or 'なし',why,*times(m,s,t),prev,nxt,mark,owner]
         (gaps if duration else content).append(item)
     gaps.sort(key=lambda r:-r[5])
@@ -162,9 +183,10 @@ def lists(d,rows,info,m,pauses,segs,quiet):
                 w.writerow([*r[:5],gap,sound.clock_text(r[6],2),*r[7:]])
 
 
-def current(rows,keep,total):
+def current(rows,keep,total,public=None):
     """保持区間に照らした表示用の判定。印と編集履歴は変更しない。"""
     actual=[]
+    if public is None:public=list(range(1,len(rows)+1))
     selected=[(round(r[0]*sound.FPS),round(r[1]*sound.FPS),n)
               for n,r in enumerate(rows,1) if r[3]=='切る']
     for i,(s,t,k,v,why) in enumerate(rows,1):
@@ -174,7 +196,7 @@ def current(rows,keep,total):
         if b>a and not left:
             owners=[(y-x,n) for x,y,n in selected if n!=i and x<=a and b<=y
                     and (x<a or b<y or v!='切る' or n<i)]
-            verdict=f'{max(owners)[1]}番に含まれて切れている' if owners else '切れている' 
+            verdict=f'{public[max(owners)[1]-1]}番に含まれて切れている' if owners else '切れている' 
         elif 0<left<b-a:
             why='一部は別のカットで切れています。'+why
         actual.append([s,t,k,verdict,why])
@@ -189,7 +211,10 @@ def quote(g,start,end):
     if a>=b or frame(g['start'])>=b or frame(g['end'])<=a:return ''
     if a<=frame(g['start']) and frame(g['end'])<=b:return text.strip()
     words=g.get('words') or []
-    if len(words)<=1:
+    if len(words)==1:
+        _,s,t=words[0]
+        return text.strip() if a<=frame(s)<frame(t)<=b else ''
+    if not words:
         # 語時刻なしの字幕では、判断の時刻への写像と同じ文字数按分。
         left,right=(words[0][1:] if words else (g['start'],g['end']))
         if not text or right<=left:return ''
@@ -239,3 +264,103 @@ def first_remaining(segs,keep):
             return f'最初に残る発言（切った後の時刻 {when}）「{text}」'
         elapsed+=b-a
     return unknown+'次に読める発言も確認できません。' if unknown else '最初に残る発言は字幕から確認できません。'
+
+
+def recording_ranges(model):
+    """録音のある標本を巻き込まない側に丸める。"""
+    if not model or not model.get('video_digest'):return {},[]
+    starts=[x['pad'] for x in model['tracks']]
+    ends=[x['pad']+round(x['length']*sound.RATE)+sum(v for _,v in x['changes']) for x in model['tracks']]
+    total=model['frames']
+    front=min(starts)//sound.STEP
+    back=math.ceil(max(ends)/sound.STEP)
+    empty={}
+    if front:empty['録音前']=(0,front)
+    if back<total:empty['録音後']=(back,total)
+    mixed=[]
+    if min(starts)<max(starts):mixed.append((front,math.ceil(max(starts)/sound.STEP)))
+    if min(ends)<max(ends):mixed.append((min(ends)//sound.STEP,back))
+    return empty,[(a,b) for a,b in mixed if a<b]
+
+
+def requests(show,segs=None):
+    """実際の文字列の位置を調べる。指定の解釈や音声認識の正否は決めない。"""
+    import programs
+    doc=programs.safe(show/'指示.md').read_text()
+    section=re.search(r'^##\s*必ず残すもの[ \t]*\n(.*?)(?=^#|\Z)',doc,re.M|re.S)
+    wanted=[]
+    roles=[]
+    if section:
+        for line in re.sub('<!--.*?-->','',section[1],flags=re.S).splitlines():
+            line=line.strip(' -*　')
+            if not line or line=='未記入':continue
+            for x in re.findall(r'(?:[「『“"][^」』”"]+[」』”"]|[^「『“"、,／])+',line):
+                quoted=re.findall(r'[「『“"]([^」』”"]+)[」』”"]',x)
+                if quoted:
+                    wanted.extend(quoted)
+                    continue
+                x=x.strip()
+                if not x:continue
+                if re.search('あいさつ|挨拶|冒頭|最初|最後|終わり|締め|頭の|紹介|告知|掛け声|かけ声|合図|コーナー|タイトル|オープニング|エンディング|やりとり|くだり|部分|場面|説明|笑い|発言|時間|最終|前置き|決まり文句|名乗り|終盤|終わり方|呼びかけ|自己紹介|始まり|はじめの|あいづち|相づち|本題|キーワード|本編|の話|会話|決めぜりふ|呼び込み|口上|前半|後半|宣伝|セリフ|定番|トーク|質問|返事|お知らせ|クレジット',x):
+                    roles.append(x)
+                else:wanted.append(x)
+    if segs is not None:
+        # かぎ括弧つきで保存された説明も、字幕中に実在しない限り行で照合する。
+        texts=[normal(g['text']) for g in segs if not g.get('注意')]
+        found=[]
+        for x in wanted:
+            key=normal(x)
+            if key and any(key in text for text in texts):found.append(x)
+            else:roles.append(x)
+        wanted=found
+    return list(dict.fromkeys(wanted)),list(dict.fromkeys(roles))
+
+
+def normal(text):
+    import unicodedata
+    return re.sub(r'[\W_]+','',unicodedata.normalize('NFKC',text).casefold())
+
+
+def must_keep(show,config,segs,keep,selected=None):
+    wanted,roles=requests(show,segs)
+    selected=selected or {}
+    norm=normal
+    rules=[(x.strip(),False) for x in wanted if norm(x)]
+    rules.extend((x,True) for k in ('冒頭の合図','終わりの合図') for x in config[k] if x)
+    lines=[]
+    def report(a,b):
+        a,b=round(a*sound.FPS),round(b*sound.FPS)
+        left=sum(max(0,min(y,b)-max(x,a)) for x,y in keep)
+        dst=sum(max(0,min(y,a)-x) for x,y in keep)
+        mark=('残っています（プレビュー '+sound.clock_text(dst/sound.FPS)+'）' if left and left==b-a else
+              '一部が切れています。確認してください' if left else '残っていません。確認してください')
+        return '正 '+sound.clock_text(a/sound.FPS)+'　'+mark
+    for role in roles:
+        if role not in selected and segs:
+            lines.append('必ず残す「'+role+'」はまだ発言を選んでいません。文章の再確認が必要です。')
+            continue
+        indices=selected.get(role,[])
+        if not indices:
+            lines.append('必ず残す「'+role+'」に当たる発言を特定できませんでした。場所を教えてください。')
+        for i in indices:
+            g=segs[i]
+            lines.append(f"必ず残す「{role}」　「{g['text']}」　"+report(g['start'],g['end']))
+    for phrase,pattern in dict.fromkeys(rules):
+        hits=[]
+        for g in segs:
+            if g.get('注意'):continue
+            text=g['text']
+            matches=re.finditer(phrase,text) if pattern else re.finditer(re.escape(norm(phrase)),norm(text))
+            for hit in matches:
+                if not hit[0]:continue
+                l,r=hit.span()
+                if pattern:l,r=len(norm(text[:l])),len(norm(text[:r]))
+                ws=g.get('words') or []
+                if len(ws)>1 and ''.join(norm(w) for w,_,_ in ws)==norm(text):
+                    times=[(a,b) for w,a,b in ws for _ in norm(w)]
+                    if l>=r:continue
+                    a,b=times[l][0],times[r-1][1]
+                else:a,b=g['start'],g['end']
+                hits.append(report(a,b))
+        lines.append('必ず残す「'+phrase+'」　'+(' ／ '.join(dict.fromkeys(hits)) if hits else '文字起こしに一致する言葉がありません。音を聴いて確かめてください。'))
+    return lines

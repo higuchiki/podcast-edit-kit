@@ -1,4 +1,4 @@
-"""共通の時刻は30fps、音声は48kHz。候補の検出だけ10ms窓。"""
+"""共通の時刻は60fps、音声は48kHz。候補の検出だけ10ms窓。"""
 import statistics, re
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
@@ -8,7 +8,7 @@ import math
 import subprocess
 import wave
 
-FPS, RATE, STEP = 30, 48000, 1600
+FPS, RATE, STEP = 60, 48000, 800
 
 
 def clock_text(seconds,precision=1):
@@ -208,16 +208,18 @@ def verify(paths, confirmed):
         if values and max(values)-min(values) >= 1/FPS-1e-9:
             stop(f"{label}が1フレーム以上違う疑い。自動補正せず停止 {list(map(clock_text,values))}")
     if len(paths)>1 and confirmed is not True:
-        stop("録音開始が同じか確認してください。先頭の無音を消した素材は使えません。確認後 --aligned")
+        stop("録音開始が同じか確認してください。先頭の無音を消した素材は使えません。")
     return min(lengths)
 
 
-def prepare(paths, d, confirmed, originals, model):
+def prepare(paths, d, confirmed, originals, model, cloud=False):
     duration = verify(paths, confirmed)
     sil, events, speech, (tracks, pauses) = detect(paths,model is None)
     mix(paths, d/"全員.wav", True)
     lufs, tp = levels(d/"全員.wav")
-    m = {"長さ":duration, "LUFS":lufs, "ピーク":tp, "無音":sil, "雑音":events, "発声窓":speech,
+    if cloud:ff('-i',d/'全員.wav','-c:a','flac','-sample_fmt','s32',d/'全員.flac')
+    if cloud:(d/'全員.wav').rename(d.parent/'合成用.wav')
+    m = {"fps":FPS,"長さ":duration, "LUFS":lufs, "ピーク":tp, "無音":sil, "雑音":events, "発声窓":speech,
          "話者活動":tracks,"発話の間":pauses,"同期":model,"素材":[[p.name,digest(p)] for p in originals]}
     save(d/"測定.json", m)
     print(f"{clock_text(duration)} / 全員の平均ミックス {lufs} LUFS / 静かな区間 {len(sil)} / 雑音候補 {len(events)}")
@@ -260,15 +262,28 @@ def volume(src, dest, gain, codec="pcm_f32le"):
     ff("-i", src, "-af", f"volume={gain}dB", "-c:a", codec, dest)
 
 
+def background_examples(db,noise):
+    # 従来の単独10msの最小差はカットで順位が少し動くだけで遠くへ飛んだ。
+    # 0.5秒ごとの中央値が代表値に近い部分を近接箇所ごとにまとめる。
+    regions=[]
+    for i in range(0,len(db),50):
+        block=sorted(db[i:i+50])
+        if len(block)<25 or abs(block[len(block)//2]-noise)>3:continue
+        if regions and i-regions[-1][1]<=100:regions[-1][1]=i+len(block)
+        else:regions.append([i,i+len(block)])
+    if not regions:return [min(range(len(db)),key=lambda i:abs(db[i]-noise))//100]
+    return [round((a+b)/200,2) for a,b in sorted(sorted(regions,key=lambda p:p[0]-p[1])[:5])]
+
+
 def stats(path):
     db,_ = features(path)
     ordered=sorted(db)
     noise = floor(db)
     voice = round(ordered[int(.95*len(db))],1)
     # 聴く位置は実際の編集後の音から選び、表の値の根拠と区別する。
-    quiet = min(range(len(db)),key=lambda i:abs(db[i]-noise))
+    quiet = background_examples(db,noise)
     loud = db.index(max(db))
-    return [*levels(path),noise,voice,loud//100,quiet//100]
+    return [*levels(path),noise,voice,loud//100,quiet]
 
 
 def pcm_data(f):
@@ -361,7 +376,7 @@ def background_ok(absolute, gap, loss):
 def report(d,names,before,after,target,ceiling):
     rows,checks=[],[]
     def add(name,x,y,unit,ok,why,sec):
-        where=clock_text(sec)
+        where="、".join(clock_text(t) for t in sec) if isinstance(sec,list) else clock_text(sec)
         rows.append([name,f"{x:.2f}",f"{y:.2f}",unit,"合格" if ok else "要確認",why,"—" if ok else where])
         if not ok:
             checks.append(f"切った後の時刻 {where}　{name}を確認してください。")
@@ -413,6 +428,6 @@ def report(d,names,before,after,target,ceiling):
     md+=["","処理前は同期した全編、処理後は編集後の音声です。話者別はモノラル、全体は左右に同じ音を置いた仕上がり.wav。音量とピークはffmpegの測定値です。",
          "背景音と声の目安は、10ミリ秒ごとの音の強さを小さい順に並べた10%と95%の位置（8kHz換算）。差は同じ尺度の声から背景音を引いた値です。両方を同じだけ上げても差は変わりません。",
          "背景音の判定はすべて目安。十分小さい−60以下は合格。それより大きいときは、静かな部分を守るため−50以下かつ声との差30以上。差が36未満なら相対的な悪化も3以内に抑えます。差が十分あれば小さな変動を問題にしません。",
-         "無音が長いと背景音を過小評価し、話し続けると過大評価します。時刻は大きな音や静かな部分の試聴例です。声がこもる時はノイズ軽減を切って比べてください。"]
+         "無音が長いと背景音を過小評価し、話し続けると過大評価します。背景音の時刻は、代表値に近い静かな区間から長い順に最大5か所を選んだ試聴例です。編集で全体の音の分布と位置が変わると、選ぶ場所も変わります。声がこもる時はノイズ軽減を切って比べてください。"]
     (d/"判定表.md").write_text("\n".join(md)+"\n",encoding="utf8")
     print(title,*actions)

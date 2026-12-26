@@ -1,10 +1,10 @@
 """公開済みの一覧と同じ情報から、読み上げ用の文面を作る。"""
 from pathlib import Path
-from programs import ROOT, pending, FILLER
+from programs import custom_notice, ROOT, location as local_path, pending, FILLER
 from datetime import datetime
 import csv, math
 from collections import Counter
-import choices, review
+import choices, review, repair
 from sound import FPS, clock_text, read, stop
 
 
@@ -27,22 +27,28 @@ def union(items):
 def catalog(d):
     state=read(d/'選択.json')
     active=choices.active(state)
+    indices={x:i for i,x in enumerate(choices.numbers(state),1)}
     items={}
+    segs=None
     for name,group in [('内容の候補','内容'),('間の候補','間'),('雑音候補','雑音')]:
         with (d/(name+'.csv')).open(encoding='utf-8-sig',newline='') as f:
             for row in csv.DictReader(f):
                 noise=group=='雑音'
+                if not noise and review.has_line(row.get('理由')):
+                    if segs is None:segs=read(d/'文字起こし.json') if (d/'文字起こし.json').exists() else []
+                    row['理由']=review.clean_reason(row['理由'],segs)
                 n=int(row['番号'])
                 prefix='雑音' if noise else 'カット'
                 label=f'{prefix}{n}番'
-                s,t,k,*_=state['一覧'][prefix][n-1]
+                index=n if noise else indices[n]
+                s,t,k,*_=state['一覧'][prefix][index-1]
                 a,b=(math.floor(s*FPS),math.ceil(t*FPS)) if noise else (round(s*FPS),round(t*FPS))
                 selected=active.get(label,(None,None))[1]=='切る'
                 status=row.get('判定') or row['選択']
                 if noise and selected:status='切れている'
                 category='録音前後' if row['種類'].startswith(('録音前','録音後','個別の録音')) else k if group=='間' else group
                 original=row.get('元の長さ（分:秒）',row.get('間の長さ（秒）',row.get('間の長さ（分:秒）','')))
-                batch=state.get('直近の一括',{}).get(str(n),'') if not noise else ''
+                batch=state.get('直近の一括',{}).get(str(index),'') if not noise else ''
                 auto=row.get('理由','').split('。')[0]+'。' if '秒以上の無音なので自動で切りました。' in row.get('理由','') else ''
                 items[label]=dict(row,batch=batch,auto=auto,n=n,label=label,group=category,kind=k,a=a,b=b,start=s,end=t,original=original,
                                   selected=selected,status=status)
@@ -82,7 +88,7 @@ def detail(x,short=False):
 
 
 def original_times(x):
-    return '原録音　'+'、'.join(k[4:]+' '+v for k,v in x.items() if k.startswith('原録音 '))
+    return '原録音（各録音ファイルを開いたときの時刻）　'+'、'.join(k[4:]+' '+v for k,v in x.items() if k.startswith('原録音 '))
 
 
 def by_length(x):
@@ -155,9 +161,9 @@ def listing(items,kind,all_rows):
             'content':'内容','restored':'戻した所','silence':'無音','edge':'録音前後','all':'カット一覧'}
     def match(x):
         if kind=='all':return x['group']!='雑音'
-        if kind=='cut':return x['status'].endswith('切れている')
+        if kind=='cut':return x['group']!='雑音' and x['status'].endswith('切れている')
         if kind=='candidate':return x['group']!='雑音' and not cut(x)
-        if kind=='restored':return x['status']=='戻した'
+        if kind=='restored':return x['group']!='雑音' and x['status']=='戻した'
         if kind in titles:return x['group']==titles[kind]
         return x['種類']==kind
     rows=[x for x in items.values() if match(x)]
@@ -195,7 +201,7 @@ def overview(items):
 
 
 def location(d):
-    folder=str(d.relative_to(ROOT)).replace('*','&#42;')
+    folder=str(Path(d.parent.name)/d.name).replace('*','&#42;')
     return f'全部は {folder}/一覧.md を開いて見てください。'
 
 
@@ -213,6 +219,8 @@ def save_lists(d):
         lines+=['## '+title,rows_table(group,True) if group else '0件です。']
         for x in group:
             if x['status']=='戻した':lines.extend(x['label']+'のうち'+msg for msg in overlap(x,items))
+    fixes=repair.describe(d)
+    if fixes:lines+=['## 補修（時刻はプレビュー、括弧内は正）',*fixes]
     (d/'一覧.md').write_text('\n\n'.join(lines)+'\n',encoding='utf8')
     (d/'間の要約.md').write_text(listing(items,'gap',False)+'\n',encoding='utf8')
 
@@ -220,6 +228,18 @@ def save_lists(d):
 def status(o):
     d=o.work
     if not (d/'選択.json').is_file():stop('この収録の書き出し結果がありません。')
+    if getattr(o,'free_version',False):
+        title=read(d/'配置.json')['title']
+        print(f'開けるかは未確認。Resolve 21.1以降で、まず{title}.drpを読み込んで試す')
+        return
+    if o.delivery:
+        print('\n\n'.join(delivery(read(d/'配置.json')['title'],d)))
+        return
+    if o.repair is not None or o.kind in ('repair','補修'):
+        if not (d/'補修.json').exists():stop('補修を確認するには書き出し直してください。')
+        print('時刻はプレビュー、括弧内は正（切る前の長さの版）です。')
+        print('\n'.join(repair.describe(d,o.repair)) or '補修の指定・候補はありません。')
+        return
     items=catalog(d)
     warning=pending(o)
     if warning:print(warning)
@@ -227,6 +247,10 @@ def status(o):
         print('今回だけの設定　'+'、'.join(f'{k}＝{v}' for k,v in o.overrides.items()))
     if o.cut is None and o.noise is None:
         lines=[overview(items)]
+        if (d/'補修.json').exists():
+            count=sum(x['有効'] for x in read(d/'補修.json')['指定'])
+            if count:lines.append(f'適用中の補修は{count}件です。')
+        if o.kind in ('all','candidate','候補','content','内容','gap','間','無音','発話の間') and needs_check(items):lines.append(needs_check(items))
         if o.kind!='all':
             answer=listing(items,o.kind,o.all)
             if answer=='該当する種類はありません。':
@@ -275,35 +299,74 @@ def confirm(n,row,info,keep,quiet=None,zoom=False):
             "切ってよければ『いいよ』と答えてください。")
 
 
-def initial(items):
-    def priority(x):
-        if x['auto']:return 0
-        if x['group']=='内容':return 1
-        if x['group']=='録音前後' or x.get('小さい声や音あり'):return 2
-        if x['group']=='雑音':return 4
-        return 3
-    rows=sorted(items.values(),key=lambda x:(priority(x),confidence(x)[0] if x['group']=='雑音' else 0,x['start']))
-    if not rows:return []
-    records=[]
-    for x in rows[:10]:
-        if x['group']=='雑音':
-            note=f"{x['話者']}、確かさ：{x['確かさ']}、ほかの人が発話中（推定） {x['ほかの人が発話中（推定）']}"
-        elif x['group']=='内容':
-            a,b=x['消える最初の発言'],x['消える最後の発言']
-            note=a+(' … '+b if a!=b else '')
-        else:
-            note=x['auto'] or ('小さい声や音あり　'+x['小さい声や音あり'] if x.get('小さい声や音あり') else x['理由'])
-        when=span(x['a'],x['b'])
-        if x['group']=='雑音' and not x['selected']:when=clock_text(x['start'],2)+'〜'+clock_text(x['end'],2)
-        records.append([x['label'],when,x['種類'],x['status'],note])
-    return [table(['番号','切る前の時刻','種類','状態','確認すること'],records),f'残り{max(0,len(rows)-10)}件。全件は一覧.mdにあります。']
+def words(x):
+    if x['group']=='無音':return f"{(x['b']-x['a'])/FPS:.1f}秒の無音"
+    if x['group']!='内容':return x['種類']
+    a,b=x['消える最初の発言'],x['消える最後の発言']
+    return a+(' … '+b if a!=b else '')
 
 
-def concise_changes(changes,items,old,excluded):
+def brief(x,segs=()):
+    text=words(x)
+    if x['group']=='内容':
+        first=x['消える最初の発言']
+        excerpt=first.split('「',1)[-1].removesuffix('」')
+        parts=[review.quote(g,x['start'],x['end']) for g in segs
+               if g['start']<x['end'] and g['end']>x['start'] and not g.get('注意')]
+        excerpt=''.join(parts) or (excerpt if '「' in first else '')
+        if len(excerpt)<8:
+            # ごく短いカットでも、前後を含めた話題と分かるように示す。
+            context=[]
+            for g in segs:
+                if g['end']<=x['start'] or g.get('注意'):continue
+                if g['start']>x['end']+3:break
+                context.append(review.quote(g,x['start'],g['end']))
+                if len(''.join(context))>20:break
+            if len(''.join(context))>len(excerpt):
+                excerpt=''.join(context)
+                text='付近の『'+excerpt[:20]+('…' if len(excerpt)>20 else '')+'』'
+                return x['label']+'（正 '+clock_text(x['start'])+text+'）'
+        text='『'+excerpt[:20]+('…' if len(excerpt)>20 else '')+'』' if excerpt else x['種類']
+    return x['label']+'（正 '+clock_text(x['start'])+'の'+text+'）'
+
+
+def breakdown(items,total=None):
+    # すでに数えたコマを後続の分類から除く。百分の一秒の丸めも累計の差で取る。
+    used=[]
+    cents=0
+    result=[]
+    for group in ('内容','録音前後','発話の間','雑音','無音'):
+        rows=[x for x in items if x['group']==group and x['selected']]
+        if not rows:continue
+        used.extend(rows)
+        frames=union(used) if total is None else union([dict(x,b=min(total,x['b'])) for x in used if x['a']<total])
+        end=round(frames*100/FPS)
+        result.append((group,len(rows),end-cents))
+        cents=end
+    return result
+
+
+def initial(items,segs):
+    out=[]
+    rows=sorted(items.values(),key=lambda x:x['a'])
+    for x in rows:
+        if x['group']=='内容' and cut(x):
+            quotes=[review.quote(g,x['start'],x['end']) for g in segs
+                    if g['start']<x['end'] and g['end']>x['start']]
+            gone=' ／ '.join('「'+q+'」' for q in quotes if q) or words(x)
+            reason=x['理由'] or x['種類']
+            out.append(f"{x['label']}　{span(x['a'],x['b'])}　{gone}　{x['種類']}（{reason}）")
+    if out:out.insert(0,'話の中で切った所（正の時刻）')
+    return out
+
+
+def concise_changes(changes,items,old,excluded,bulk=None,old_keep=()):
     # 復元された範囲に含まれる解除は一度だけ数える。
     rows=[]
     for label,where,frame in changes:
         x=items.get(label) or old[label]
+        if bulk is not None and (x['group']=='雑音' or x['n'] not in bulk or
+                not any(a<x['b'] and x['a']<b for a,b in old_keep)):continue
         rows.append((x['a'],-x['b'],label,where,frame))
     result=[]
     end=-1
@@ -317,121 +380,135 @@ def concise_changes(changes,items,old,excluded):
             if remains:detail+='　'+remains[0]
         result.append((a,[label,span(a,-neg_b),detail]))
     count=len(result)
-    for n,reason in excluded.items():
-        if reason=='小さい声や音':
-            x=items[f'カット{n}番']
-            result.append((x['a'],[x['label'],span(x['a'],x['b']),'対象外　'+reason+' '+x.get('小さい声や音あり','')]))
-    lines=[f'変更は{count}件です。'+(f'表示しない残り{len(result)-10}件は一覧.mdで確認してください。' if len(result)>10 else '')]
-    if result:
-        lines.append(table(['番号','切る前の時刻','切った後の位置・対象外の理由'],[r for _,r in sorted(result)[:10]]))
+    visible=[r for _,r in sorted(result)[:10]]
+    lines=[]
+    def more(all_count,shown):
+        return f'うち表示していないものは{all_count-shown}件。' if all_count>shown else ''
+    if bulk is not None:
+        lines.append(f'一括で新しく切れたのは{count}件。'+more(count,len(visible)))
+    else:
+        for prefix in ('カット','雑音'):
+            total=sum(r[0].startswith(prefix) for _,r in result)
+            shown=sum(r[0].startswith(prefix) for r in visible)
+            if total:lines.append(f'{prefix}の変更は{total}件。'+more(total,shown))
+    if visible:
+        lines.append(table(['番号','切る前の時刻','切った後の位置'],visible))
+    protected=sorted((items[f'カット{n}番']['a'],n) for n,reason in excluded.items() if reason!='短い')
+    if protected:
+        numbers='、'.join(f'{n}番' for _,n in protected)
+        lines.append(f'声や音を守るために外した{len(protected)}件（時刻順）　{numbers}。')
     return lines
 
 
 def message(o,d,source,length,changes,batch,notices,sync_text):
     items=catalog(d)
-    first=not o.before
-    inherited=not first and o.cmd=='export' and (not (source/'一覧.md').exists() or not any(
-        (o.cut,o.recut,o.restore,o.lower,o.cut_noise,o.reset_noise,o.shorten)))
-    compact=not first and (o.cmd=='undo' or bool(batch or o.restore or o.reset_noise or getattr(o,'clear_once',False)) or len(changes)>10)
-    old_keep=read(source/'区間.json')['keep'] if o.before and (source/'区間.json').exists() else []
+    layout=read(d/'配置.json')
+    if o.before:
+        if getattr(o,'overlap_note',None) and not changes and len(o.history)==1 and (source/'案内.md').is_file():
+            prev=(source/'案内.md').read_text().strip()
+            if '編集の準備ができました' in prev and o.overlap_note not in prev:
+                return prev.removesuffix(SCREEN).rstrip()+'\n\n'+o.overlap_note+'\n\n'+SCREEN
+        return updated(o,d,source,length,changes,batch,notices,items,layout)
+    from programs import pause_text
+    multi=len(layout['sources'])>1
     active=[x for x in items.values() if x['selected']]
-    title='編集の準備ができました。' if first else '直前の変更を取り消しました。' if o.cmd=='undo' else '書き出しました。'
-    if inherited:title='前の選択を引き継いで書き出しました。'
-    lines=[title+'仕上がりは'+clock_text(length/FPS)+'です。']
-    if first:lines.append(sync_text.replace('同期済みの素材を使いました。','頭を合わせた素材を使いました。'))
+    lines=[f'「{o.episode.name}」編集の準備ができました。プレビュー（間を詰めた確認用）の長さは'+clock_text(length/FPS)+'です。',
+           '正は元の長さで手仕上げする版、プレビューは間を詰めた版です。以下の集計はプレビューのものです。',pause_text(o.config,multi)]
+    lines.extend(initial(items,read(source/'文字起こし.json')))
+    if multi or getattr(o,'zoom',None):lines.append(sync_text.replace('同期済みの素材を使いました。','頭を合わせた素材を使いました。'))
+    parts=breakdown(active,layout['frames'])
     lines.append(overview(items))
-    if first or inherited:
-        lines.append(f'重複を除いて{seconds(union(active))}短くなりました。')
-    automatic=[x for x in active if x['auto']]
-    def was_present(x):
-        return any(a<x['b'] and x['a']<b for a,b in old_keep)
-    if first and automatic:
-        lines.append(automatic[0]['auto']+f"（{len(automatic)}件）")
-    if not first:
-        new=sum(was_present(x) for x in automatic)
-        if automatic:lines.append(f"無音の自動カットは今回新しく切れた所が{new}件、前から切れている所が{len(automatic)-new}件です。")
-        if not any(was_present(x) for x in active):lines.append('今回新しく切れた所はありません。')
-    if inherited and not compact:
-        def numbers(values):
-            return '、'.join(f'{i}番' for i in sorted(map(int,values))) or 'なし'
-        state=read(d/'選択.json')
-        lowered=numbers(k for k,v in state['雑音'].items() if v=='下げる')
-        lines.append(f"下げてある雑音　{lowered}。戻してあるカット指定　{numbers(state['戻す'])}。")
-    changed_labels={label for label,_,_ in changes}
-    for x in (() if compact else items.values()):
-        if x.get('小さい声や音あり') and (x['label'] in changed_labels or (inherited and x['status'].endswith('切れている'))):
-            lines.append(f"{x['label']}（{x['status']}）に小さい声や音があります。切る前の時刻は{x['小さい声や音あり']}です。")
-        if not batch and not first and 'に含まれて' in x['status']:
-            lines.append(x['label']+'は'+x['status']+'ため、単独では戻せません。')
-        if x['group']=='録音前後' and 'Zoom録画' in x['理由'] and '必要' in x['理由'] and (first or inherited or o.restore):
+    if parts:
+        amounts='、'.join(f'{group}{count}件 {ticks/100:.2f}秒' for group,count,ticks in parts)
+        lines.append(f'重なりを除く短縮は合計{sum(p[2] for p in parts)/100:.2f}秒です。内訳は{amounts}。詳細は一覧.mdにあります。')
+    for x in items.values():
+        if x['group']=='録音前後' and 'Zoom録画' in x['理由']:
             for h in items.values():
-                if h['kind']!='頭' or x['a']>=h['b'] or x['b']<=h['a']:continue
-                if x['status']=='候補' and h['status']=='候補':
-                    relation='の中にあります' if h['a']<=x['a'] and h['b']>=x['b'] else 'と一部重なります'
-                    lines.append(f"{x['label']}は頭の{h['label']}{relation}。")
-    if batch:lines.append(batch)
-    if compact:
-        old=catalog(source) if any(label not in items for label,_,_ in changes) else {}
-        lines.extend(concise_changes(changes,items,old,getattr(o,'excluded',{})))
+                if h['kind']=='頭' and x['a']<h['b'] and h['a']<x['b'] and x['status']==h['status']=='候補':
+                    lines.append(x['label']+'は頭の'+h['label']+'と重なります。')
     lines.extend(notices)
-    requests=[]
-    bulk=getattr(o,'bulk',set())
-    if o.before and not changes and not compact:
-        added=[x['label'] for x in items.values() if x['group']!='雑音' and x['n']>len(o.before['一覧']['カット'])]
-        if added:
-            lines.append('候補に追加しました。'+'、'.join(added))
-            for label in added:
-                x=items[label]
-                risk=x['声の重なり（推定）']
-                if x['kind']=='本人指定' and x['status']=='候補' and risk!='なし':
-                    info=(x['消える最初の発言'],x['消える最後の発言'],risk)
-                    lines.append(confirm(x['n'],(x['start'],x['end']),info,old_keep))
-                    requests.append('いいよ')
-    for label,where,frame in ([] if compact else changes):
-        x=items.get(label)
-        if not x:
-            lines.append(f'追加前の状態に戻しました。切った後の時刻・復元位置 {review.display(frame/FPS)}')
-            continue
-        old_present=any(a<x['b'] and x['a']<b for a,b in old_keep)
-        if first or (label.startswith('カット') and x['n'] in bulk):continue
-        if 'に含まれて' in x['status']:
-            if x['selected']:
-                lines.append(f'{label}の指定を追加しました。切った後の時刻・つなぎ目 {review.display(frame/FPS)}')
-            elif where=='復元位置':
-                lines.append(f'{label}の指定を解除しました。切った後の時刻・つなぎ目 {review.display(frame/FPS)}')
-                lines.extend(overlap(x,items))
-            continue
-        if label.startswith('雑音'):
-            action={'下げる':'の音を下げました','切れている':'を切りました','未選択':'を元に戻しました'}[x['status']]
-        else:
-            action='を切りました' if x['selected'] else 'のカット指定を解除しました'
-        if x['selected'] and o.before and not old_present:
-            action='の指定を追加しました。すでに切れているため長さは変わりません'
-        lines.append(f'{label}{action}。切った後の時刻・{where} {review.display(frame/FPS)}')
-        if where=='復元位置':
-            remaining=overlap(x,items)
-            lines.extend(remaining)
-            if not remaining:requests.append('直前の変更を取り消して' if o.cmd!='undo' else '候補を見せて')
-            elif not requests:requests.append('いま切れている所を見せて')
-        if x['selected'] or x['status']=='下げる':requests.append(f'{label}を戻して')
-    if not changes and not batch and not first:
-        lines.append('適用中のカットと減音に変更はありません。')
+    if batch:lines.append(batch)
     report=next(p for p in (d/'判定表.md',source/'判定表.md') if p.exists())
     checks=report.read_text(encoding='utf8').split('## 詳細')[0].strip().replace('試し聴き ','切った後の時刻 ')
     # 引き継ぎ時は旧版の判定表が再利用される。
     checks=checks.replace('# 合格','# 仕上がりの音量は目標どおりです。').replace('# 要確認','# 仕上がりの音を確認してください。')
     checks=checks.replace(' 背景音を確認してください。','の背景の音が大きめです。聴いて、気になれば直してください。')
-    if first or checks.startswith('# 仕上がりの音を'):lines.append(checks.removeprefix('# '))
-    if first:
-        lines.extend(initial(items))
-        lines.append('Resolveには「編集.otio」を読み込んでください。')
-        candidate=next((x for x in items.values() if x['group']=='雑音' and x['status']=='未選択'),None)
-        if candidate:requests=[candidate['label']+'を下げて']
-        elif not requests:
-            other=next((x for x in items.values() if x['status']=='候補' and x['kind'] not in ('頭','尻','終わり') and x['group']!='録音前後'),None)
-            if other:requests.append(other['label']+'を見せて')
-    if requests and requests[0]!='いいよ':lines.append(f'次は「{requests[0]}」と頼めます。')
-    folder=str(source.relative_to(ROOT)).replace('*','&#42;')
+    lines.append(checks.removeprefix('# '))
+    if needs_check(items):lines.append(needs_check(items))
+    o.custom_tip=custom_notice(o.show_dir,'初回編集')
+    if o.custom_tip:lines.append(o.custom_tip)
+    other=next((x for x in items.values() if x['group']=='雑音' and x['status']=='未選択'),None)
+    if other:lines.append('次は「'+other['label']+'を下げて」と頼めます。')
+    lines.extend(repair.describe(d,short=True))
+    lines.extend(delivery(layout['title'],source)[:-1])
+    folder=str(Path(source.parent.name)/source.name).replace('*','&#42;')
     lines.append(f'今回の案内は {folder}/案内.md です。'+location(source))
     if batch:lines.append('小さい声は見落とすことがあります。試し聴き.mp3で切り口を確認してください。')
-    return '\n\n'.join(lines)
+    lines.append(SCREEN)
+    return '  \n'.join(lines).replace('  \n試し聴き.mp3 は確認用', '\n\n試し聴き.mp3 は確認用')
+
+SCREEN='画面の言葉は版によって少し違うことがあります。'
+
+def delivery(title,folder):
+    return [
+        '試し聴き.mp3 は確認用です。完成品はResolveで声の仕上げを通して書き出します。',
+        f'Resolveのプロジェクトマネージャーで「プロジェクトを読み込み」を選び、番組フォルダ内の「{folder.parent.name}/{folder.name}/{title}.drp」を開きます。',
+        f'メディアプールで「{title} プレビュー」を右クリック→「タイムラインを複製」。複製をダブルクリックし、聴いて書き出します。',
+        f'手で仕上げる場合は正「{title}」（切る前の長さの版）を複製。「_cut」（切る案を置く、音の出ない列）のままでは間が残ります。残す音は真上の同じ人の列へ戻し、詰める範囲は映像を含む全列で取り除き、後ろを前に寄せます。',
+        'デリバー（書き出し画面）→左上のレンダー設定「…」→プリセットを読み込み→キットの「template → 書き出しプリセット」にある Podcast_MP3_256k_16LKFS.xml を選択。保存先と名前を決め、レンダーキューに追加→すべてレンダー。',
+        'Resolveの手直しはキットに戻りません。作り直す前に別名で保存してください。',SCREEN
+    ]
+
+def needs_check(items):
+    labels=[x['label'] for x in items.values() if x['status']=='候補' and
+            (x.get('小さい声や音あり') or x.get('声の重なり（推定）','なし') not in ('','なし')
+             or any(w in x.get('理由','') for w in ('保護','要確認','録画にだけ','保留')))]
+    return ('切る前に確認する候補　'+'、'.join(labels)) if labels else ''
+
+def updated(o,d,source,length,changes,batch,notes,items,layout):
+    state=read(d/'選択.json')
+    lines=[]
+    old_items=catalog(source)
+    segs=read(source/'文字起こし.json')
+    def describe(x):return brief(x,segs)
+    if o.cmd=='undo':lines.append('直前の変更を取り消しました。')
+    if batch:
+        lines.append(batch)
+        lines.extend(concise_changes(changes,items,{},{o.public[n-1]:v for n,v in o.excluded.items()},{o.public[n-1] for n in o.bulk},read(source/'区間.json')['keep']))
+    else:
+        for label,where,frame in changes[:10]:
+            x=items.get(label)
+            if not x:
+                lines.append(describe(old_items[label])+'のカットを取り消しました。')
+                continue
+            action={'つなぎ目':'を切りました','減音開始':'の音を下げました','復元位置':'を戻しました'}[where]
+            lines.append(describe(x)+action+'（プレビュー '+clock_text(frame/FPS,2)+'）。')
+        if len(changes)>10:lines.append(f'変更は全{len(changes)}件。ここに表示していない{len(changes)-10}件は一覧にあります。')
+    for n in o.restore:
+        x=items['カット%d番'%o.public[n-1]]
+        lines.extend(overlap(x,items))
+    changed={c[0] for c in changes}
+    for label,x in old_items.items():
+        if label not in items and label not in changed:
+            lines.append(describe(x)+'の候補追加を取り消しました。')
+    for label,x in items.items():
+        if label not in old_items and label not in changed:
+            lines.append(describe(x)+('を戻したまま登録しました。' if x['status']=='戻した' else 'を候補に追加しました。'))
+    for n,x in enumerate(state.get('補修',[]),1):
+        before=o.before.get('補修',[])
+        if n>len(before) or x!=before[n-1]:lines.append(f"補修{n}番（{x['話者']}）を"+('適用しました。' if x['有効'] else '戻しました。'))
+    for note in notes:
+        if note.startswith('今回だけの設定') and not (getattr(o,'once',None) or getattr(o,'clear_once',False)):continue
+        if '録音が' in note and not any(note.startswith(f'カット{o.public[n-1]}番') for n in o.cut+o.restore+o.recut):continue
+        if note:lines.append(note)
+    report=d/'判定表.md'
+    if report.exists():
+        actions=report.read_text().split('## 詳細')[0].splitlines()
+        lines.extend(a for a in actions if '背景の音が大きめ' in a)
+    if not lines:
+        asked=o.cut+o.recut+o.restore
+        lines.append('指定済みのため変更なし。'+'、'.join(f'カット{o.public[n-1]}番' for n in asked) if asked else '同じ条件で書き出しました。')
+    lines.append(f"プレビューの長さ {clock_text(length/FPS)}。\nResolveで前の版を開いている場合は、新しい「{layout['title']}.drp」を読み込み直してください。")
+    lines.append('一覧　'+str(Path(source.parent.name)/source.name/'一覧.md'))
+    answer='\n'.join(lines)
+    return answer.replace('正 ','正（切る前の長さの版） ',1) if '正 ' in answer else answer

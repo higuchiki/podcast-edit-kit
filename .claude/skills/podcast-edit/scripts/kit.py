@@ -4,12 +4,13 @@ import math, argparse, csv, json, re, shutil, subprocess, sys
 from pathlib import Path
 
 sys.dont_write_bytecode = True
-import io, contextlib, guide, programs
+import io, contextlib, guide, programs, reading, secrets
+import timeline, repair
 import assets, review, speech, sound, choices, storage, sync
-from timeline import export_timeline
+import standard, roundtrip, model_cache, time_request
 
 ROOT = Path(__file__).resolve().parents[4]
-FPS = 30
+FPS = sound.FPS
 
 
 def die(m):
@@ -36,6 +37,7 @@ def session(o):
     d=o.work
     if o.cmd=="analyze":d.mkdir(exist_ok=True)
     if (d/"測定.json").exists():
+        if sound.read(d/"測定.json").get("fps")!=FPS:die("旧版の作業先を保護しました。別の回で60コマの準備が必要です。外部処理済みなら枠を再使用する前に相談してください。")
         if sound.read(d/"測定.json")["素材"] != [[p.name,sound.digest(p)] for p in paths]:
             die("前回と素材か順序が違います。新しい回で始めてください")
     elif o.cmd != "analyze":
@@ -51,10 +53,14 @@ def whisper_kind():
 
 
 def check(_):
+    import resolve_scan
+    print("圧縮DRPの補修",resolve_scan.backend()[0])
     print("Python", sys.version.split()[0])
     for t in ("ffmpeg", "ffprobe"):
         print(t, "あり" if shutil.which(t) else "なし")
-    print("文字起こし", whisper_kind() or "なし（字幕ファイルの読み込みは可）")
+    print(model_cache.status(whisper_kind()))
+    import platform
+    print('環境',platform.machine(),'Homebrew', 'あり' if shutil.which('brew') else 'なし')
 
 
 def inspect_inputs(o):
@@ -66,15 +72,21 @@ def inspect_inputs(o):
         print('どの番組のどの回ですか？')
         return
     programs.bind(o)
-    print('作業先',o.work.relative_to(ROOT))
+    print('作業先',programs.location(o.work))
+    for base in [o.folder,o.work]:
+        if not base.is_dir():continue
+        for f in sorted(base.iterdir()):
+            if not f.is_symlink() and f.is_file() and f.suffix.lower() in ('.vtt','.srt','.drp','.otio','.fcpxml','.md','.mp3','.wav','.json'):
+                if base==o.folder and f.suffix.lower() in programs.AUDIO:continue
+                print('ファイル',programs.location(f))
     for path in sorted(o.folder.iterdir()):
         ext=path.suffix.lower()
         if ext not in programs.AUDIO | programs.VIDEO:continue
-        programs.safe(path)
+        programs.checked(path)
         if not path.is_file():continue
         video=ext in programs.VIDEO
         _,fmt=sound.probe(path,'v' if video else 'a')
-        print("録画" if video else "音源",path.relative_to(ROOT),display(float(fmt["duration"])))
+        print("録画" if video else "音源",programs.location(path),display(float(fmt["duration"])))
 
 
 def analyze(o):
@@ -82,15 +94,23 @@ def analyze(o):
     zoom=Path(o.zoom).resolve() if o.zoom else None
     model=sync.plan(paths,zoom,o.aligned)
     seconds=model["frames"]/FPS if model else max(float(sound.probe(p)[1]["duration"]) for p in paths)
+    if not (d/'測定.json').exists():
+        need=storage.preparation(seconds,len(paths),seconds if zoom else 0,zoom.stat().st_size if zoom else 0,
+                                 bool(model and not model['unchanged']))
+        if shutil.disk_usage(d).free<need:
+            die(f'準備には合計{need/1e9:.1f} GBが目安です。あと{math.ceil((need-shutil.disk_usage(d).free)/1e6)} MBの空きが必要です。原本と前の結果は残っています。')
+        kept=storage.retained_size(seconds,len(paths),seconds if zoom else 0)
+        print(f'準備には一時ファイルも含めて、合計{need/1e9:.1f} GBの空きを見込んでください（終了後に残る目安はこのうち約{kept/1e9:.1f}GBです）。')
     storage.check_space(seconds,len(paths),shutil.disk_usage(d).free,phase="解析",
                         aligned=bool(model and not model["unchanged"]))
     if (d/"測定.json").exists() and sound.read(d/"測定.json").get("同期")!=model:
         die("前回と同期位置が変わります。字幕や選択を守るため、新しい回で開始してください")
     with storage.stage(d,"解析") as target:
         aligned=sync.materialize(paths,target.parent/"同期用",model)
-        sound.prepare(aligned,target,True,paths,model)
+        sound.prepare(aligned,target,True,paths,model,o.profile.get("Auphonic"))
         if model:
             message=sync.summary(paths,model)
+            if o.profile.get("Auphonic"):message=message.replace("全員.wav","全員.flac")
             (target/"同期結果.md").write_text(message,encoding="utf8")
     if model:
         print(message)
@@ -117,13 +137,15 @@ def transcribe(o):
     paths,d = session(o)
     if (d / "文字起こし.json").exists() and (d / "文字起こし.tsv").exists() and not o.redo:
         line_counts(d)
-        print(f"文字起こしは作成済み。次の手順へ進む → {d / '文字起こし.tsv'}（作り直すときだけ --redo）"); return
+        print(f"文字起こしは作成済み。次の手順へ進む → {d / '文字起こし.tsv'}"); return
     m=sound.read(d/"測定.json")
+    if not o.src:speech.recognize.source=model_cache.select(whisper_kind(),o.allow_model_download)
     packed=0 if o.src else sum((b-a)/FPS for track in m["話者活動"] for a,b in speech.padded(track,m["長さ"]))
     storage.check_space(m["長さ"],len(paths),shutil.disk_usage(d).free,phase="字幕",packed=packed,
                         aligned=bool(not o.src and m["同期"] and not m["同期"]["unchanged"]))
     with storage.stage(d,"字幕") as target:
         write_transcript(o,d,target,paths)
+        sound.save(target/"字幕版.json",secrets.token_hex(16))
     line_counts(d)
     print(f"文字起こし → {d / '文字起こし.tsv'}")
 
@@ -178,6 +200,37 @@ def pos(s, sub, tail):
         n+=len(w)
 
 
+def map_candidate(x,segs):
+    i, j = int(x["開始行"]), int(x["終了行"])
+    if i>j:raise ValueError("開始行と終了行が逆順です")
+    if not 0 <= i <= j < len(segs):
+        raise ValueError("行番号が範囲外")
+    p = pos(segs[i], x["開始文字"], False)
+    q = pos(segs[j], x["終了文字"], True)
+    if (i==j and (q[1]<p[1] or segs[i]['text'].index(x['終了文字'])<segs[i]['text'].index(x['開始文字']))) or q[0]<=p[0]:
+        raise ValueError("開始と終了が逆順か、範囲の長さがありません。引用を直してください")
+    if x["判定"] not in ("切る","候補") or x["種類"] not in ("言い直し","口頭の指示","中断","段取り","頭","尻","終わり","フィラー","本人指定","足踏み","言葉待ち","脱線"):
+        raise ValueError("種類または判定が不正")
+    if x["種類"] in ("終わり","尻"):
+        last=x.get("最終挨拶行")
+        if (type(last) is not int or not 0<=last<i or segs[last].get("注意")
+                or segs[last]["end"]>p[0] or not any(not g.get("注意") for g in segs[i:j+1])):
+            print("最後の挨拶より後の会話を確認できないため、終わりの候補を除外しました")
+            return None
+    verdict=x["判定"]
+    if verdict=="切る" and x["種類"] in ("頭","尻","終わり"):
+        print("番号指定を反映する前の判定：",x["種類"],"は保護のため切る指定を候補に変更。プレビューへの反映は保護条件で決めます")
+        verdict="候補"
+    if verdict=="切る" and (float(x.get("確かさ",0))<.8 or x["種類"] in ("フィラー","足踏み","言葉待ち","脱線")):
+        raise ValueError("確かさ不足または候補専用の種類です。候補に変更してください")
+    reason=review.clean_reason(x.get('理由',''),segs)
+    return [p[0],q[0],x['種類'],verdict,reason]
+
+
+def receive(o):
+    reading.run(o,history(o.work),map_candidate)
+
+
 def display(t):
     minutes,tenths=divmod(round(t*10),600)
     return f"{minutes}:{tenths/10:04.1f}"
@@ -200,6 +253,8 @@ def export(o):
     except BaseException:
         print(log.getvalue(),end="",file=sys.stderr)
         raise
+    if getattr(o,'custom_tip',None):
+        programs.custom_notice(o.show_dir,'初回編集',record=True)
     print(message)
 
 
@@ -229,20 +284,24 @@ def restore_judgment(o):
             with copy.open('xb') as f:f.write(target.read_bytes())
         if sound.digest(copy)!=key:die('変更分の保管を確認できないため停止しました。')
     with storage.stage(d,'編集',expected) as stage:
-        sound.save(stage/target.name,entries[-1]['判断'])
+        if entries[-1].get(reading.STATE):reading.write(stage,entries[-1][reading.STATE],entries[-1]['判断'])
+        else:sound.save(stage/target.name,entries[-1]['判断'])
     print(f"直前の書き出し時の判断{len(entries[-1]['判断'])}件に戻しました。選択と書き出し結果は変えていません。")
 
 
 def write_export(o):
     paths,d = session(o)
+    if (d/'区間.json').exists() and not (d/'配置.json').exists():die('旧版の30コマの作業先です。番号と補修位置を守るため上書きしません。新しい回で準備してください。')
     o.history=history(d)
     for entry in o.history:
         entry.setdefault('今回だけ',{})
         entry.setdefault('判断条件',{})
     if o.cmd=='undo' and len(o.history)>=2:
         o.overrides=dict(o.history[-2]['今回だけ'])
-        o.config=programs.settings(o.folder.parent.parent,saved=o.overrides)
+        o.config=programs.settings(o.show_dir,saved=o.overrides)
     c=dict(o.config)
+    if o.profile.get('Auphonic'):
+        c['_cloud']=programs.room(o.profile)
     zoom=Path(o.zoom).resolve() if o.zoom else None
     model=sound.read(d/"測定.json").get("同期")
     if model:
@@ -259,12 +318,18 @@ def write_export(o):
     if (d/"編集履歴.json").exists() != (d/"選択.json").exists():die("編集履歴か選択が見つかりません。上書きせず停止します")
     if (d/"選択.json").exists() and not assets.valid(d,"編集","選択.json"):
         die("選択が手で変更されています。前の結果を保って停止しました")
+    o.progress=reading.gate(o,o.history)
     jp=d/"判断.json"
     recovery="直前の書き出し時の判断へ戻すには「判断を復元して」と頼んでください。"
     if not jp.is_file() and o.history:die('判断.json がありません。'+recovery)
-    if not jp.is_file():die("判断.json がありません。候補なしは [] と書いてください")
+    if not jp.is_file():die("区切りを確認してください")
     o.snapshot=sound.read(d/"選択.json") if (d/"選択.json").exists() else None
     o.before=o.snapshot
+    counter='発行番号.json'
+    o.issued=max(choices.numbers(o.before),default=0) if o.before else 0
+    if (d/counter).exists():
+        if not assets.valid(d,'編集',counter):die('発行番号の記録が変わっています。')
+        o.issued=max(o.issued,sound.read(d/counter))
     try:o.judgment=json.loads(jp.read_text(encoding='utf8'))
     except ValueError:die('判断.json を読めません。'+(recovery if o.history else ''))
     prior=o.history[-1]['判断'] if o.history else []
@@ -276,9 +341,17 @@ def write_export(o):
         if len(o.history)<2:die("戻せる変更がありません")
         if o.judgment!=o.history[-1]["判断"]:die("未反映の判断があります。先に書き出してから戻してください")
         o.history.pop()
+        o.progress=o.history[-1].get(reading.STATE) or o.progress
         o.judgment=o.history[-1]["判断"]
         o.snapshot=o.history[-1]["選択"]
         expected={"判断.json":sound.digest(jp)}
+    if getattr(o,'repair',None):
+        if o.at or o.speaker:die('補修は一つずつ指定してください。')
+        mode,o.speaker,left,right=o.repair
+        o.repair=None
+        o.at=['補修',mode,left,right]
+    if getattr(o,'at',None):time_request.plan(o,d,paths)
+    elif getattr(o,'accept_time',None) or getattr(o,'speaker',None):die('操作と時刻の基準を確認してください。')
     o.baseline=o.history[-1]['判断条件'] if o.history else {}
     if getattr(o,'reviewed',None) is not None:
         now=programs.conditions(o)
@@ -290,7 +363,7 @@ def write_export(o):
     elif o.before is None:
         o.baseline=programs.conditions(o)
     with storage.stage(d,"編集",expected) as stage:
-        if expected:sound.save(stage/"判断.json",o.judgment)
+        if expected:reading.write(stage,o.progress,o.judgment)
         summary=render(o,paths,d,stage,c,zoom)
     return summary
 
@@ -304,31 +377,38 @@ def render(o,paths,source,d,c,zoom):
     m["雑音"],suspect=speech.protect(m["雑音"],segs)
     sound.save(d/"言葉かもしれない.json",suspect)
     dur, rows, bad = m["長さ"], [], []
+    o.targets={}
+    o.metadata={}
+    role_lines=o.progress.get('残す行',{})
+    o.keep_lines=[(segs[i]['start'],segs[i]['end']) for indices in role_lines.values() for i in indices]
+    o.regions=list(o.keep_lines)
+    phase='初回' if not o.before else '変更'
+    masters=source
+    if '_cloud' in c:
+        import auphonic
+        assets.audio_key(source,c)
+        storage.check_space(dur,len(paths),shutil.disk_usage(source).free,phase=phase,masters=True)
+        masters=d.parent/'処理中'
+        auphonic.decode(paths,source,masters,m,c)
+    elif assets.needs_audio(paths,source,assets.audio_key(source,c)):
+        assets.prepare(paths,source,m,c,zoom,phase=phase)
+    files=[masters/f'処理済{i:02d}.wav' for i in range(1,len(paths)+1)]
+    m['無音']=standard.silence(files,c)
+
     for x in o.judgment:
         try:
-            i, j = int(x["開始行"]), int(x["終了行"])
-            if i>j:raise ValueError("開始行と終了行が逆順です")
-            if not 0 <= i <= j < len(segs):
-                raise ValueError("行番号が範囲外")
-            p = pos(segs[i], x["開始文字"], False)
-            q = pos(segs[j], x["終了文字"], True)
-            if (i==j and (q[1]<p[1] or segs[i]['text'].index(x['終了文字'])<segs[i]['text'].index(x['開始文字']))) or q[0]<=p[0]:
-                raise ValueError("開始と終了が逆順か、範囲の長さがありません。引用を直してください")
-            if x["判定"] not in ("切る","候補") or x["種類"] not in ("言い直し","口頭の指示","中断","段取り","頭","尻","終わり","フィラー","本人指定","足踏み","言葉待ち","脱線"):
-                raise ValueError("種類または判定が不正")
-            if x["種類"] in ("終わり","尻"):
-                last=x.get("最終挨拶行")
-                if (type(last) is not int or not 0<=last<i or segs[last].get("注意")
-                        or segs[last]["end"]>p[0] or not any(not g.get("注意") for g in segs[i:j+1])):
-                    print("最後の挨拶より後の会話を確認できないため、終わりの候補を除外しました")
-                    continue
-            verdict=x["判定"]
-            if verdict=="切る" and x["種類"] in ("頭","尻","終わり"):
-                print("番号指定を反映する前の判定：",x["種類"],"は保護のため切る指定を候補に変更。番号で依頼された時だけ切ります")
-                verdict="候補"
-            if verdict=="切る" and (float(x.get("確かさ",0))<.8 or x["種類"] in ("フィラー","足踏み","言葉待ち","脱線")):
-                raise ValueError("確かさ不足または候補専用の種類です。候補に変更してください")
-            rows.append([p[0],q[0],x["種類"],verdict,x.get("理由","")])
+            row=map_candidate(x,segs)
+            if row:
+                o.metadata[id(row)]=x
+                for l,r in x.get('保護区間',[]):
+                    if not 0<=l<r<=dur:raise ValueError('保護区間が範囲外です')
+                    o.regions.append((l,r))
+                if '合図位置' in x and not 0<=x['合図位置']<=dur:raise ValueError('合図位置が範囲外です')
+                if x.get('対象話者'):
+                    if x['対象話者'] not in [p.name for p in paths] or row[3]!='候補':
+                        die('対象話者は候補にのみ、音源のファイル名で指定してください。')
+                    o.targets[id(row)]=x['対象話者']
+                rows.append(row)
         except (KeyError, ValueError, TypeError) as e:
             bad.append((x, e))
     if bad:
@@ -337,36 +417,54 @@ def render(o,paths,source,d,c,zoom):
         die("判断を直してください。今回の書き出しは中止")
     # 切り口を、すぐ近くの無音の中へ寄せる（語の時刻のずれを吸収）
     for r in rows:
-        if r[2] in ("本人指定","尻","終わり"):
+        if r[2] in ("本人指定","尻","終わり","頭"):
             continue
         for s, t in m["無音"]:
             if s <= r[1] <= t or (r[1] < s <= r[1]+.6 and not any(g["start"] < s and g["end"] > r[1] for g in segs)):
                 r[1] = max(s, t - (0.5 if r[2] == "頭" else 0.15)); break
         if r[2] == "頭":
             r[0] = 0.0
-    half = c["詰めた後に残す秒"] / 2
+
+    time_request.include(o,rows)
     pauses={}
+    silence_ranges=[]
+    o.origins={}
+    known={tuple(r[:3]) for r in (o.snapshot or {}).get('一覧',{}).get('カット',[])}
+    registered={tuple(v) for v in (o.snapshot or {}).get('元の間',{}).values()}
+    empty,o.partial=review.recording_ranges(m.get('同期'))
+    o.empty=set()
+    for label,(left,right) in empty.items():
+        a,b=left/FPS,right/FPS
+        key=(a,b,'無音')
+        o.empty.add(key)
+        pauses[a,b]=b-a
+        rows.append([a,b,'無音','切る',label+'で全員の個別録音がないため自動で切りました。'])
+        # 旧版の端の番号・採否を維持する。端に付けていた余白だけを外す。
+        origin=next((src for src in registered if review.kind_label(m,src[2],src[0],src[1])==label and src[2]=='無音'),key)
+        o.origins[key]=origin
     for kind,ranges in [("無音",m["無音"]),("発話の間",m["発話の間"])]:
         for s,t in ranges:
-            if t-s<max(c["無音_候補秒"],2*half+.1):continue
-            if kind=="発話の間" and any(r[2]=="無音" and r[0]<t and s<r[1] for r in rows):continue
-            a,b=s+half,t-(max(.5,half) if s==0 else half)
-            if b<=a:continue
+            if any(s*FPS<y and x<t*FPS for x,y in empty.values()):
+                if (s,t,kind) not in registered or (s,t,kind) in o.origins.values():continue
+            if (s,t,kind) not in registered and t-s+1e-6<min(c["無音_候補秒"],c["無音_切る秒"]):continue
+            if kind=="発話の間" and any(l<t and s<r for l,r in silence_ranges):continue
+            a,b=standard.margins(s,t,segs,len(paths)>1,c)
+            if b-a<.1-1e-8:continue
+            if kind=='無音' and (a,b,kind) not in known and standard.digital(a,b,rows,o.regions,files,dur):continue
+            if kind=='無音':silence_ranges.append((s,t))
+            o.origins[(a,b,kind)]=(s,t,kind)
             pauses[(a,b)]=t-s
             auto=kind=="無音" and t-s>=c["無音_切る秒"]
             rows.append([a,b,kind,"切る" if auto else "候補","無音の中央を詰める" if kind=="無音" else "息や小さな声を聴いて判断"])
     info={}
-    if pauses and assets.needs_audio(paths,source,assets.audio_key(source,c)):
-        assets.prepare(paths,source,m,c,zoom,phase='初回' if not o.before else '変更')
-    quiet=review.quiet_voices(source,paths,pauses) if pauses else {}
+    quiet=review.quiet_voices(masters,paths,pauses) if pauses else {}
     o.quiet={}
     o.pauses=pauses
     o.protected=set()
     o.edges=set()
-    def edge_message(k,s,t):
-        before=review.kind_label(m,k,s,t)=='録音前'
-        where='個別の録音がまだ無い' if before else '個別の録音が終わっている'
-        return f'この部分は、今の編集では声が出ません（{where}ため）。声はZoom録画にだけあります。残すには元の録画の音が必要です。' 
+    edge_notes={}
+    for a,b in o.partial:
+        edge_notes[a]=f'正 {sound.clock_text(a/FPS,2)}〜{sound.clock_text(b/FPS,2)} は一部の人だけ録音があるため自動では切りません。'
     o.warnings={}
     for row in rows:
         if not 0 <= row[0] < row[1] <= dur+.1:
@@ -377,17 +475,22 @@ def render(o,paths,source,d,c,zoom):
             row[3],row[4] = "候補","雑音候補と重なるため保留"
         key=tuple(row[:3])
         if review.kind_label(m,row[2],row[0],row[1])!=row[2]:o.edges.add(key)
-        if zoom and key in o.edges:
-            if review.recorded(zoom,m['同期'],row[0],row[1]):
-                o.protected.add(key)
-                row[3:]=['候補',edge_message(row[2],row[0],row[1])]
-            else:
-                row[4]='Zoom録画の音は判定基準未満です。' 
+        if key in o.empty:
+            row[3]='切る'
+            info[key]=('該当字幕なし','該当字幕なし','')
+            o.warnings[key]=''
+            continue
+        if any(row[0]*FPS<b and a<row[1]*FPS for a,b in o.partial):
+            row[3]='候補'
+            row[4]+='（一部の人だけ録音あり）'
         if row[2] in ('無音','発話の間') and key[:2] in quiet:
             o.quiet[key]=quiet[key[:2]]
             row[3]='候補'
         info[key]=review.inspect(row,segs,m)
         o.warnings[key]=info[key][-1]
+        if '一部の人だけ録音あり' in row[4]:
+            o.warnings[key]=info[key][-1] or '一部の人だけ録音あり'
+            info[key]=(*info[key][:2],o.warnings[key])
         if row[2] not in ("無音","発話の間") and segs and (row[0]<=segs[0]["start"] or row[1]>=segs[-1]["end"]):
             if row[3]=="切る":print("番号指定を反映する前の判定：冒頭・末尾にかかるため候補に変更")
             row[3]="候補"
@@ -403,8 +506,10 @@ def render(o,paths,source,d,c,zoom):
                         old['採用'].append(n)
                         old['採用'].sort()
                     r[3]='候補'
-    o.confirmation=lambda n,r: guide.Confirmation(guide.confirm(n,r,info[tuple(r[:3])],previous_keep,o.quiet.get(tuple(r[:3])),tuple(r[:3]) in o.protected))
+    o.confirmation=lambda n,r: guide.Confirmation(guide.confirm(n,r,info[tuple(r[:3])],previous_keep,o.quiet.get(tuple(r[:3])),tuple(r[:3]) in o.protected)+'\n'+time_request.reply(segs,round(r[1]*FPS),previous_keep))
     state,extra=choices.resolve(o,source,rows,m,segs)
+    standard.reflect(o,state,rows,segs,c,dur)
+    patches=repair.resolve(o,state,paths,previous_keep,assets.full_frames(m))
     cuts=sorted(rows+extra)
     total = assets.full_frames(m)
     keep,cur = [],0
@@ -420,11 +525,12 @@ def render(o,paths,source,d,c,zoom):
         keep.append((cur,total))
     if not keep:
         die("残る区間がありません")
-    actual=review.current(rows,keep,total)
+    sound.save(d/'発行番号.json',max([o.issued]+o.public))
+    actual=review.current(rows,keep,total,o.public)
     for n,r in enumerate(actual,1):
-        if r[2]=='無音' and rows[n-1][3]=='切る' and n not in state['採用']:
+        if tuple(r[:3]) not in o.empty and r[2]=='無音' and rows[n-1][3]=='切る' and state['一覧']['カット'][n-1][3]=='切る' and n not in state['採用']:
             r[4]=f"{c['無音_切る秒']:g}秒以上の無音なので自動で切りました。"+r[4]
-    review.lists(d,actual,info,m,pauses,segs,quiet)
+    review.lists(d,actual,info,m,pauses,segs,quiet,o.public)
     (d / "ラベル.txt").write_text("".join(f"{s:.3f}\t{t:.3f}\t{v}:{review.kind_label(m,k,s,t)}\n" for s, t, k, v, _ in actual), encoding="utf-8")
     length = sum(t-s for s,t in keep)
     def edited(t):
@@ -457,24 +563,25 @@ def render(o,paths,source,d,c,zoom):
                 request=f"雑音{n}番を戻して"
             writer.writerow([n,selected,k,name,display(s),display(t),display(frame/FPS),conf,
                              "はい" if overlap else "不明" if spoken else "いいえ",request,*review.times(m,s,t)])
-            colors.append("GREEN")
+            colors.append("Blue" if selected=="切る" else "Yellow")
             marks.append((frame,f"雑音{n} {name} {k} {selected} {action}"))
     sound.save(d/"雑音詳細.json",[{"番号":i,"ゼロ交差率":row[-1]} for i,row in enumerate(m["雑音"],1)])
     edl,rec = ["TITLE: EDIT","FCM: NON-DROP FRAME",""],0
     for n,(s,t) in enumerate(keep,1):
         edl += [f"{n:03d}  AX       AA    C        {tc(s/FPS)} {tc(t/FPS)} {tc(rec/FPS)} {tc((rec+t-s)/FPS)}",f"* FROM CLIP NAME: 全員.wav",""]
         rec += t-s
+    if o.profile.get("Auphonic"):edl=[line.replace("全員.wav","全員.flac") for line in edl]
     (d/"編集.edl").write_text("\n".join(edl),encoding="utf8")
     model=m.get("同期")
     phase="undo" if o.cmd=="undo" else "変更" if o.before else "初回"
     full=choices.intervals(m,state,[(0,total)])
-    audio=assets.render(paths,source,d,m,c,keep,reductions,zoom,phase,full,verified=bool(pauses))
-    export_timeline(d,audio,keep,marks,zoom,c["映像の開始秒"],source,model,colors)
+    audio,fix=assets.render(paths,source,d,m,c,keep,reductions,zoom,phase,full,patches,state,masters,verified=True)
+    timeline.build(d,source,paths,audio,keep,total,rows,state,m,o,marks,colors,fix,patches,c,zoom)
     sound.save(d/"区間.json",dict(keep=keep,frames=length,markers=marks,reductions=reductions,changes=changes))
     sound.save(d/"選択.json",state)
     sound.save(d/'今回だけ.json',o.overrides)
     sound.save(d/'判断条件.json',o.baseline)
-    current={"判断":o.judgment,"選択":state,"今回だけ":o.overrides,"判断条件":o.baseline}
+    current={reading.STATE:o.progress,"判断":o.judgment,"選択":state,"今回だけ":o.overrides,"判断条件":o.baseline}
     # 旧版の自動判定の見直しだけでは、本人の操作履歴を1回増やさない。
     if o.protected:
         for entry in o.history:
@@ -486,6 +593,7 @@ def render(o,paths,source,d,c,zoom):
         previous=o.history[-1]['選択']
         if {k:v for k,v in state.items() if k!='直近の一括'}=={k:v for k,v in previous.items() if k!='直近の一括'}:
             o.history[-1]=current
+    time_request.coalesce(o,state)
     if not o.history or o.history[-1]!=current:o.history.append(current)
     sound.save(d/"編集履歴.json",o.history)
     notes=[]
@@ -498,22 +606,29 @@ def render(o,paths,source,d,c,zoom):
         notes.append('今回だけの設定　'+'、'.join(f'{k}＝{json.dumps(v,ensure_ascii=False)}' for k,v in o.overrides.items())+'。')
     elif getattr(o,'clear_once',False):notes.append('今回だけの設定を解除しました。')
     changed={label for label,_,_ in changes}
-    if any(k=="頭" and (f"カット{i}番" in changed or (not (source/"案内.md").exists() and v=="切れている"))
+    if any(k=="頭" and (f"カット{o.public[i-1]}番" in changed or (not (source/"案内.md").exists() and v=="切れている"))
            for i,(_,_,k,v,_) in enumerate(actual,1)):
         notes.append(review.first_remaining(segs,keep))
-    for i,(s,t,k,v,_) in enumerate(rows,1):
-        if (s,t,k) not in o.protected:continue
-        old=o.before
-        if old and i<=len(old['一覧']['カット']) and old['一覧']['カット'][i-1][3]=='切る' and i not in old['採用']+old['戻す'] and v=='候補':
-            if actual[i-1][3]=='候補':
-                notes.append(f'カット{i}番は前の自動カットを解除し、候補に戻しました。')
-            else:
-                notes.append(f'カット{i}番の自動指定は解除しましたが、ほかのカットで切れたままです。')
-        if not old or not (source/'一覧.md').exists() or f'カット{i}番' in changed or (o.cmd=='export' and not changes):
-            where='始まる前' if review.kind_label(m,k,s,t)=='録音前' else '終わった後'
-            notes.append(f'カット{i}番は個別の録音が{where}です。{edge_message(k,s,t)}')
+    if not o.before or any(f'カット{o.public[i-1]}番' in changed for i,r in enumerate(rows,1) if tuple(r[:3]) in o.empty):
+        notes.extend(edge_notes.values())
+        for i,(a,b,k,v,_) in enumerate(rows,1):
+            if (a,b,k) not in o.empty:continue
+            notice='録画にはこの間も音があり、声を使うには元の録画の音が必要です。' if review.recorded(zoom,model,a,b) else '録画に声があれば、使うには元の録画の音が必要です。'
+            notes.append(f'カット{o.public[i-1]}番（{review.kind_label(m,k,a,b)}）は個別の録音がなく、'+notice)
+    must=review.must_keep(o.show_dir,o.config,segs,keep,role_lines)
+    if not o.before or not changes:notes.extend(must)
+    else:notes.extend(x for x in must if '切れています' in x or '残っていません' in x)
+    if not o.before:
+        removable=[]
+        for n,path in enumerate(paths,1):
+            f=d/f'話者{n:02d}_{path.stem}.wav'
+            if f.is_file():removable.append(f'{f.name}（{f.stat().st_size/1e6:.1f} MB）')
+        if removable:cleanup=('編集を終えたら片付けてもよい中間音声は '+ '、'.join(removable)+' です。変更時に作り直せます。ほかのファイルは残してください。')
+    if getattr(o,"overlap_note",None):notes.append(o.overlap_note)
     guide.save_lists(d)
+    if not o.before and removable:(d/'片付け.md').write_text(cleanup+'\n',encoding='utf8')
     message=guide.message(o,d,source,length,changes,batch,notes,sync.brief(paths,model))
+    if o.profile.get("Auphonic"):message=message.replace("全員.wav","全員.flac")
     (d/"案内.md").write_text(message+"\n",encoding="utf8")
     return message
 
@@ -524,11 +639,17 @@ s.add_parser("check").set_defaults(f=check)
 q=s.add_parser("inspect")
 q.add_argument("audio",nargs="*")
 q.set_defaults(f=inspect_inputs)
-for name,fn in [('question',programs.question),('review',programs.review_request)]:
+for name,fn in [('question',programs.question),('review',receive)]:
     q=s.add_parser(name)
     q.add_argument('audio',nargs='*')
     q.add_argument('--once')
     q.add_argument('--clear-once',action='store_true')
+    if name=='review':
+        q.add_argument('--file')
+        q.add_argument('--submit')
+        q.add_argument('--add',action='store_true')
+        q.add_argument('--head',choices=['候補','なし'])
+        q.add_argument('--carry',default='')
     q.set_defaults(f=fn)
 q=s.add_parser("settings")
 q.add_argument("audio",nargs="*")
@@ -545,13 +666,20 @@ q.set_defaults(f=programs.consent)
 q=s.add_parser("restore-judgment")
 q.add_argument("audio",nargs="+")
 q.set_defaults(f=restore_judgment)
+q=s.add_parser('repair-import')
+q.add_argument('audio',nargs='+')
+q.add_argument('--from',dest='src',required=True)
+q.set_defaults(f=roundtrip.run)
 q=s.add_parser("status")
 q.add_argument("--zoom")
 q.add_argument("audio",nargs="*")
 group=q.add_mutually_exclusive_group()
+group.add_argument('--delivery',action='store_true')
+group.add_argument('--free-version',action='store_true')
 group.add_argument("--kind",default="cut")
 group.add_argument("--cut",type=int)
 group.add_argument("--noise",type=int)
+group.add_argument("--repair",type=int)
 q.add_argument("--all",action="store_true")
 q.set_defaults(f=guide.status)
 for n, f in (("undo",export),("analyze", analyze), ("transcribe", transcribe), ("export", export)):
@@ -569,13 +697,41 @@ for n, f in (("undo",export),("analyze", analyze), ("transcribe", transcribe), (
         overrides.add_argument('--clear-once',action='store_true')
         q.add_argument('--reviewed')
         q.add_argument("--shorten",type=float)
+        q.add_argument('--at',nargs=4,metavar=('操作','基準','開始','終了'))
+        q.add_argument('--speaker')
+        q.add_argument('--accept-time')
+        fix=q.add_mutually_exclusive_group()
+        fix.add_argument("--repair",nargs=4,metavar=("時計","話者","開始","終了"))
+        fix.add_argument("--reset-repair",type=int)
         for flag in ("--cut","--confirm-overlap","--lower","--cut-noise","--reset-noise","--restore","--recut"):
             q.add_argument(flag,nargs="+",type=int,default=[])
     if n == "transcribe":
         q.add_argument("--from", dest="src")
         q.add_argument("--redo", action="store_true")
+        q.add_argument("--allow-model-download",action="store_true")
+def cloud(o):
+    import auphonic
+    paths,d=session(o)
+    auphonic.handle(o,paths,d)
+
+
+for name in ('cloud-check','cloud-send','cloud-resume','cloud-local'):
+    q=s.add_parser(name)
+    q.add_argument('audio',nargs='+')
+    if name in ('cloud-send','cloud-local'):q.add_argument('--answer',required=True)
+    q.set_defaults(f=cloud)
+q=s.add_parser('overlap')
+q.add_argument('audio',nargs='+')
+q.add_argument('--file')
+q.add_argument('--submit')
+def overlap_review(o):
+    import overlap
+    overlap.run(o)
+q.set_defaults(f=overlap_review)
 o = p.parse_args()
-if o.cmd in ("question","consent","restore-judgment","review","status","analyze","transcribe","export","undo"):
+if o.cmd in ('review','overlap') and bool(o.submit)!=bool(o.file):
+    die('受付番号と提出ファイルを一緒に指定してください。')
+if o.cmd.startswith("cloud-") or o.cmd in ("overlap","repair-import","question","consent","restore-judgment","review","status","analyze","transcribe","export","undo"):
     programs.bind(o)
     if o.cmd not in ("question","consent") and not programs.approved(o):
         die("この回の出演者全員の了解が未記録です。本人に確認してください。")

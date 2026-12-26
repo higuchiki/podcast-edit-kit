@@ -23,7 +23,7 @@ def mask(track,size):
 def padded(track,seconds):
     out=[]
     for a,b in track['runs']:
-        i,j=max(0,a*3-6),min(int(seconds*30+1e-6),b*3+9)
+        i,j=max(0,a*6-12),min(int(seconds*sound.FPS+1e-6),b*6+18)
         if j<=i:continue
         if out and i<=out[-1][1]:out[-1][1]=j
         else:out.append([i,j])
@@ -56,7 +56,7 @@ def clean(rows,limit,counts):
 def recognize(path,kind,prompt):
     if kind=='mlx_whisper':
         import mlx_whisper
-        data=mlx_whisper.transcribe(str(path),path_or_hf_repo='mlx-community/whisper-large-v3-turbo',
+        data=mlx_whisper.transcribe(str(path),path_or_hf_repo=recognize.source,
             language='ja',word_timestamps=True,condition_on_previous_text=False,verbose=None,
             compression_ratio_threshold=2.,no_speech_threshold=.5,initial_prompt=prompt)
         return [dict(start=s['start'],end=s['end'],text=s['text'].strip(),
@@ -64,7 +64,7 @@ def recognize(path,kind,prompt):
     if kind=='faster_whisper':
         from faster_whisper import WhisperModel
         if not hasattr(recognize,'model'):
-            recognize.model=WhisperModel('large-v3-turbo',compute_type='int8')
+            recognize.model=WhisperModel(recognize.source,compute_type='int8',local_files_only=Path(recognize.source).is_dir())
         it,_=recognize.model.transcribe(str(path),language='ja',word_timestamps=True,
                                         condition_on_previous_text=False,initial_prompt=prompt)
         return [dict(start=s.start,end=s.end,text=s.text.strip(),words=[[w.word.strip(),w.start,w.end] for w in s.words or []]) for s in it]
@@ -74,7 +74,7 @@ def unpack(rows,keep,name):
     mapping=[]
     pos=0
     for a,b in keep:
-        mapping.append((pos/30,(pos+b-a)/30,(a-pos)/30))
+        mapping.append((pos/sound.FPS,(pos+b-a)/sound.FPS,(a-pos)/sound.FPS))
         pos+=b-a
     for g in rows:
         parts={}
@@ -132,7 +132,7 @@ def individual(paths,m,folder,kind,prompt,counts):
     rows=[]
     for i,(path,track) in enumerate(zip(aligned,m['話者活動'])):
         src,keep=pack(path,track,m['長さ'],folder,i)
-        duration=sum(b-a for a,b in keep)/30
+        duration=sum(b-a for a,b in keep)/sound.FPS
         counts['認識秒'].append(round(duration,2))
         if not src:continue
         data=clean(recognize(src,kind,prompt),duration,counts)

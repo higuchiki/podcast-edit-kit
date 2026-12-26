@@ -9,7 +9,7 @@ from sound import read, save, stop, digest
 
 
 def estimate(seconds,count,video_seconds=0,video_bytes=0,*,phase="初回",aligned=True,
-             packed=None,masters=True,changed=None,edited=None,mix=True,full_copies=0,denoise=True,balance=True):
+             packed=None,masters=True,changed=None,edited=None,mix=True,full_copies=0,repair=False,denoise=True,balance=True):
     # 旧完成品は既に空き容量から引かれている。差し戻しは同一ボリュームの
     # ハードリンク。旧版を解放する前提にはせず、新旧のうち追加分だけを積む。
     samples=48000*seconds
@@ -20,8 +20,8 @@ def estimate(seconds,count,video_seconds=0,video_bytes=0,*,phase="初回",aligne
         # 発話断片は48kHz 24bit、認識用は16kHz 16bit。持込字幕は両方不要。
         peak=sync_bytes+(count*seconds if packed is None else packed)*176000
     else:
-        # 映像は可変圧縮。元の3倍と毎秒0.5MBの大きい方を目安にする。
-        video=max(3*video_bytes,500000*video_seconds)
+        # 映像は可変圧縮。元の3倍と毎秒1MBの大きい方を目安にする。
+        video=max(3*video_bytes,1000000*video_seconds)
         retained=work=0
         if masters:
             retained=3*count*samples
@@ -31,9 +31,23 @@ def estimate(seconds,count,video_seconds=0,video_bytes=0,*,phase="初回",aligne
         duration=seconds if edited is None else edited
         tracks=count if changed is None else changed
         splice=duration*(48000*3*tracks+(48000*14+16000)*mix)
-        peak=video+max(work,retained+splice+3*samples*full_copies)
+        peak=video+max(work,retained+splice+3*samples*full_copies+(sync_bytes if repair else 0))
     # WAVヘッダ、字幕・表・履歴、ファイルシステムの差の余裕。
     return math.ceil(peak*1.10)+64000000
+
+
+def retained_size(seconds,count,video_seconds=0):
+    # 話者別3組の24bit音声、全体音声と試聴用。映像の平均は3人55分の使用量から概算。
+    return seconds*(48000*(9*count+14)+16000)+video_seconds*230000
+
+
+def preparation(seconds,count,video_seconds=0,video_bytes=0,aligned=True):
+    # 残る音声の実サイズ上限と、作成中のピークは重複して足さない。
+    retained=retained_size(seconds,count,video_seconds)
+    peak=max(estimate(seconds,count,phase='解析',aligned=aligned),
+             estimate(seconds,count,phase='字幕',aligned=aligned)+seconds*384000,
+             estimate(seconds,count,video_seconds,video_bytes,aligned=aligned)+seconds*384000)
+    return math.ceil(max(peak,retained*1.1)/1e8)*100000000
 
 
 def check_space(seconds,count,free,video_seconds=0,video_bytes=0,**options):
@@ -42,7 +56,7 @@ def check_space(seconds,count,free,video_seconds=0,video_bytes=0,**options):
     amount=math.ceil(needed/1e8)/10
     if free<needed:
         stop(f"{label}の空き容量が不足しています。あと{math.ceil((needed-free)/1e6)} MB必要です（必要な空き目安{amount:.1f} GB）。原本と前の結果を残して停止しました。")
-    print(f"{label}に必要な空きの目安 {amount:.1f} GB")
+
     return needed
 
 
