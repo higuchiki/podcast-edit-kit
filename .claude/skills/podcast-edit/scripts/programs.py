@@ -55,6 +55,7 @@ EMPTY = '番組がまだありません。「新しい番組を追加して。�
 def ask():
     shows=names()
     if not shows:stop(EMPTY)
+    if len(shows)==1:stop(f'番組は「{shows[0]}」です。回を指定してください。別の場所の素材なら取り込み先の回を指定してください。')
     stop('番組の一覧　'+''.join(f'「{n}」' for n in shows)+'。どの番組のどの回ですか？')
 
 
@@ -225,6 +226,7 @@ def locate(values,folder_ok=False):
     if not matches:ask()
     if len(matches)!=1:stop('番組の指定が重複しています。')
     show,episode=matches[0]
+    if (episode/'.取り込み中').exists():stop('この回には途中の取り込みがあります。素材を確認してください。')
     if episode.name.startswith('.') or episode.name in ('_trash','_archive','作業','収録'):
         stop('回の名前を確認してください。')
     def media(path):

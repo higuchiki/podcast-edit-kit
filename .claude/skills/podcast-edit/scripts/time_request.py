@@ -47,7 +47,7 @@ def neighbours(segs,point,keep,before=False):
 
 def reply(segs,end,keep):
     text=neighbours(segs,end,keep)
-    return '直後に「'+text+'」が残ります。切る発言への返事なら、返事だけ残すと何に答えたか分からなくなります。一緒に切るか確認してください。' if text else ''
+    return '直後に「'+text+'」が残ります。' if text else ''
 
 def adjusted(segs,keep,total,mode,a,b):
     # カット済みのつなぎ目では、開始と終了を別々の側から引き戻す。
@@ -110,6 +110,21 @@ def cut_plan(o,d,segs,m,keep,total,mode,a,b):
         phrase=sentence_option(segs,keep,total,mode,*near)
         if phrase not in options and sum(v-u for _,_,u,v in preview(*phrase))<sum(r-l for l,r in keep):
             options.append(phrase)
+    extra=None
+    # 直後の独立した発言だけを追加案にする。同じ発言の続きは返事とみなさない。
+    end=preview(a,b)[-1][1]
+    for l,r in keep:
+        if r<=end:continue
+        start=max(end,l)
+        g=next((g for g in segs if not g.get('注意') and round(g['end']*FPS)>start and round(g['start']*FPS)<r),None)
+        if not g:continue
+        left,right=round(g['start']*FPS),round(g['end']*FPS)
+        if start<=left<right<=r:
+            finish=right if mode=='正' else sum(max(0,min(right,t)-s) for s,t in keep)
+            if finish>b and (a,finish) not in options and sum(v-u for _,_,u,v in preview(a,finish))<sum(t-s for s,t in keep):
+                extra=(a,finish)
+                options.append(extra)
+        break
     lines=['正（切る前の長さの版）とプレビュー（詰めた後）の時刻です。全員分を切ります。']
     actions=[]
     public=choices.numbers(o.before)
@@ -123,11 +138,11 @@ def cut_plan(o,d,segs,m,keep,total,mode,a,b):
             reason=o.before.get('保留',{}).get(str(n))
             if reason and any(l<round(r[1]*FPS) and round(r[0]*FPS)<h for l,h in spans):
                 risks.append(f'カット{public[n-1]}番と重なります。'+reason)
-        deleted=[]
+        deleted={}
         for l,r,u,v in parts:
             risk=review.inspect([l/FPS,r/FPS,'本人指定','候補'],segs,m)[2]
             if risk:risks.append('重なりの推定　'+risk)
-            deleted.extend('「'+q+'」' for _,q in review.quotations(segs,l/FPS,r/FPS))
+            for who,q in review.quotations(segs,l/FPS,r/FPS):deleted.setdefault(who,[]).append(q)
             for g in segs:
                 if g['start']*FPS>=r or g['end']*FPS<=l:continue
                 if not g.get('words') and any(g['start']*FPS<t<g['end']*FPS for t in (l,r)):
@@ -135,14 +150,14 @@ def cut_plan(o,d,segs,m,keep,total,mode,a,b):
             partial=partial_words(segs,l,r)
             if partial:risks.append('途中で切れる語　'+partial)
         original=(stamp(x)+'〜'+stamp(y) if mode=='正' else '、'.join(stamp(l)+'〜'+stamp(r) for l,r,_,_ in parts))
-        title=('指定どおり','最も近い語の境目','文の端に残る短い部分も含める')[i-1]
+        title='直後の返事も一緒に切る' if (x,y)==extra else ('指定どおり','最も近い語の境目','文の端に残る短い部分も含める')[i-1]
         delta=(y-x)-(b-a)
         def length(f):
             v=f/FPS
             return (f'{v:.1f}' if abs(round(v,1)-v)<.001 else f'{v:.2f}')+'秒'
         change=('＋' if delta>0 else '−' if delta<0 else '±')+length(abs(delta))
         lines.append(f'案{i}　{title}　指定{length(b-a)}→{length(y-x)}（{change}）　正 {original} ／ プレビュー {stamp(parts[0][2])}〜{stamp(parts[-1][3])}')
-        gone=' ／ '.join(deleted) or '丸ごと消える語はありません'
+        gone=' ／ '.join((who or '')+'「'+''.join(words)+'」' for who,words in deleted.items()) or '丸ごと消える語はありません'
         lines.append('消える言葉　'+gone+('　'+'、'.join(dict.fromkeys(risks)) if risks else ''))
         prior=neighbours(segs,start,keep,True)
         lines.append(('直前に残る言葉「'+prior+'」' if prior else '直前3秒に残る言葉なし')+'　'+(reply(segs,end,keep) or '直後に残る言葉なし'))
@@ -150,7 +165,7 @@ def cut_plan(o,d,segs,m,keep,total,mode,a,b):
     key=[str(o.episode),o.at,actions,lines,keep,o.config,[digest(d/name) for name in ('判断.json','編集履歴.json','文字起こし.json','選択.json','測定.json')]]
     codes=[hashlib.sha256(json.dumps([key,i],sort_keys=True).encode()).hexdigest()[:20] for i in range(len(actions))]
     if not o.accept_time:
-        lines.append('どの案で切りますか？ 番号で選んでください。' if len(actions)>1 else 'この内容でよければ「いいよ」と答えてください。')
+        lines.append(('返事だけ残ると何に答えたか分かりにくくなります。' if extra else '')+('どの案で切りますか？ 番号で選んでください。' if len(actions)>1 else 'この内容でよければ「いいよ」と答えてください。'))
         lines.append('内部用　'+'　'.join(f'案{i} 確認番号 {token}' for i,token in enumerate(codes,1)))
         raise guide.Confirmation('\n'.join(lines))
     if o.accept_time not in codes:stop('前の確認と内容が違います。現在の位置を確認し直してください。')

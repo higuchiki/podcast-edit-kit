@@ -262,7 +262,21 @@ def volume(src, dest, gain, codec="pcm_f32le"):
     ff("-i", src, "-af", f"volume={gain}dB", "-c:a", codec, dest)
 
 
-def background_examples(db,noise):
+def background_examples(db,noise,keep=None):
+    # 正の0.5秒間隔に窓を固定する。前のカットの長さで窓をずらさない。
+    if keep:
+        anchors=[]
+        offset=0
+        for a,b in keep:
+            for tick in range(((a+29)//30)*30,b-29,30):
+                pos=round((offset+tick-a)*100/FPS)
+                block=sorted(db[pos:pos+50])
+                if len(block)!=50 or abs(block[25]-noise)>3:continue
+                if not anchors or pos-anchors[-1]>=150:anchors.append(pos)
+                if len(anchors)==5:break
+            if len(anchors)==5:break
+            offset+=b-a
+        if anchors:return [(i+25)/100 for i in anchors]
     # 従来の単独10msの最小差はカットで順位が少し動くだけで遠くへ飛んだ。
     # 0.5秒ごとの中央値が代表値に近い部分を近接箇所ごとにまとめる。
     regions=[]
@@ -275,13 +289,13 @@ def background_examples(db,noise):
     return [round((a+b)/200,2) for a,b in sorted(sorted(regions,key=lambda p:p[0]-p[1])[:5])]
 
 
-def stats(path):
+def stats(path,keep=None):
     db,_ = features(path)
     ordered=sorted(db)
     noise = floor(db)
     voice = round(ordered[int(.95*len(db))],1)
     # 聴く位置は実際の編集後の音から選び、表の値の根拠と区別する。
-    quiet = background_examples(db,noise)
+    quiet = background_examples(db,noise,keep)
     loud = db.index(max(db))
     return [*levels(path),noise,voice,loud//100,quiet]
 

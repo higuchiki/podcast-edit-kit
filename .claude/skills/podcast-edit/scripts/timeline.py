@@ -211,6 +211,6 @@ def build(d,source,paths,audio,keep,total,rows,state,m,o,marks,colors,fix,patche
     moves=None
     if getattr(o,'profile',{}).get('場所')=='別々' and len(paths)>1:
         moves=overlap.current(source,d,dict(title=title,sources=sources))
-        if moves is not None and overlap.cached(source).get('方式')==2:o.overlap_note=overlap.summary(overlap.cached(source))
+        overlap.display(o,source,d,dict(title=title,frames=total,sources=sources),keep,moves)
         if moves:o.overlap_note=getattr(o,'overlap_note','')+f'「{title} かぶりほどき」に{len(moves)}か所の移動を緑の印で示しました。'
     drp.export(d,source.absolute(),title,len(paths),c.get("クリップ色",{}),kinds,moves)

@@ -329,12 +329,19 @@ def requests(show,segs=None):
         for line in re.sub('<!--.*?-->','',section[1],flags=re.S).splitlines():
             line=line.strip(' -*　')
             if not line or line=='未記入':continue
-            for x in re.findall(r'(?:[「『“"][^」』”"]+[」』”"]|[^「『“"、,／])+',line):
-                quoted=re.findall(r'[「『“"]([^」』”"]+)[」』”"]',x)
-                if quoted:
-                    wanted.extend(quoted)
+            if line.startswith('『') and line.endswith('』') and '「' in line:line=line[1:-1]
+            # 引用の内部では区切らず、引用と並べて書いた説明も独立した指定にする。
+            quoted=[]
+            def save_quote(m):
+                quoted.append(m[1])
+                return f'\0{len(quoted)-1}\0'
+            masked=re.sub(r'[「『“"]([^」』”"]+)[」』”"]',save_quote,line)
+            for part in re.split(r'[、,，／/；;]|および|及び|それから|そして|(?<=\0)[とや]|[とや](?=[^、,，／/；;]*\0|最後の|最初の|冒頭の|締めの)',masked):
+                ids=re.findall(r'\0(\d+)\0',part)
+                if ids:
+                    wanted.extend(quoted[int(n)] for n in ids)
                     continue
-                x=x.strip()
+                x=part.strip()
                 if not x:continue
                 if re.search('あいさつ|挨拶|冒頭|最初|最後|終わり|締め|頭の|紹介|告知|掛け声|かけ声|合図|コーナー|タイトル|オープニング|エンディング|やりとり|くだり|部分|場面|説明|笑い|発言|時間|最終|前置き|決まり文句|名乗り|終盤|終わり方|呼びかけ|自己紹介|始まり|はじめの|あいづち|相づち|本題|キーワード|本編|の話|会話|決めぜりふ|呼び込み|口上|前半|後半|宣伝|セリフ|定番|トーク|質問|返事|お知らせ|クレジット',x):
                     roles.append(x)
@@ -376,7 +383,7 @@ def must_keep(show,config,segs,keep,selected=None):
             continue
         indices=selected.get(role,[])
         if not indices:
-            lines.append('必ず残す「'+role+'」に当たる発言を特定できませんでした。場所を教えてください。')
+            lines.append('必ず残す「'+role+'」は見つかりません。聴いて確かめてください。')
         for i in indices:
             g=segs[i]
             lines.append(f"必ず残す「{role}」　「{g['text']}」　"+report(g['start'],g['end']))
@@ -397,5 +404,5 @@ def must_keep(show,config,segs,keep,selected=None):
                     a,b=times[l][0],times[r-1][1]
                 else:a,b=g['start'],g['end']
                 hits.append(report(a,b))
-        lines.append('必ず残す「'+phrase+'」　'+(' ／ '.join(dict.fromkeys(hits)) if hits else '文字起こしに一致する言葉がありません。音を聴いて確かめてください。'))
+        lines.append('必ず残す「'+phrase+'」　'+(' ／ '.join(dict.fromkeys(hits)) if hits else '見つかりません。聴いて確かめてください。'))
     return lines

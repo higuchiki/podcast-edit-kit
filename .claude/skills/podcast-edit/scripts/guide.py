@@ -195,7 +195,7 @@ def overview(items):
     done=sum(map(cut,rows))
     detail=counts(rows)
     sounds=counts(noise,'kind')
-    return (f'カットは全部で{len(rows)}件（切れている{done}・候補{len(rows)-done}）。'
+    return (f'カットは全部で{len(rows)}件（切った{done}件・候補（切っていない）{len(rows)-done}件）。'
             +('内訳は'+detail+'。' if detail else '')
             +f'雑音は{len(noise)}件'+('（'+sounds+'）' if sounds else '')+'。')
 
@@ -205,7 +205,7 @@ def location(d):
     return f'全部は {folder}/一覧.md を開いて見てください。'
 
 
-def save_lists(d):
+def save_lists(d,overlap_list=None,details=()):
     items=catalog(d)
     data=read(d/'区間.json')
     rows=sorted(items.values(),key=lambda x:(x['start'],x['n']))
@@ -219,6 +219,8 @@ def save_lists(d):
         lines+=['## '+title,rows_table(group,True) if group else '0件です。']
         for x in group:
             if x['status']=='戻した':lines.extend(x['label']+'のうち'+msg for msg in overlap(x,items))
+    lines.extend(details)
+    if overlap_list:lines+=['## かぶりほどき',overlap_list]
     fixes=repair.describe(d)
     if fixes:lines+=['## 補修（時刻はプレビュー、括弧内は正）',*fixes]
     (d/'一覧.md').write_text('\n\n'.join(lines)+'\n',encoding='utf8')
@@ -404,52 +406,53 @@ def message(o,d,source,length,changes,batch,notices,sync_text,must):
     layout=read(d/'配置.json')
     if o.before:
         if getattr(o,'overlap_note',None) and not changes and len(o.history)==1 and (source/'案内.md').is_file():
-            prev=(source/'案内.md').read_text().strip()
-            if prev.startswith(f'「{o.episode.name}」編集の準備ができました') and o.overlap_note not in prev:
-                result=prev.removesuffix(SCREEN).rstrip()+'\n\n'+o.overlap_note+'\n\n'+SCREEN
+            if o.overlap_note not in (source/'案内.md').read_text():
+                result=summary(o,d,source,length,batch,notices,sync_text,items,layout,must)
                 return result,result
         reply=updated(o,d,source,length,changes,batch,notices,items,layout)
-        current=summary(o,d,source,length,None,must,sync_text,items,layout)
+        current=summary(o,d,source,length,None,must,sync_text,items,layout,must)
         return reply,reply+'\n\n## 今の全体の案内\n\n'+current
-    result=summary(o,d,source,length,batch,notices,sync_text,items,layout)
+    result=summary(o,d,source,length,batch,notices,sync_text,items,layout,must)
     return result,result
 
 
-def summary(o,d,source,length,batch,notices,sync_text,items,layout):
-    from programs import pause_text
+def summary(o,d,source,length,batch,notices,sync_text,items,layout,must):
     multi=len(layout['sources'])>1
     active=[x for x in items.values() if x['selected']]
     lines=[f'「{o.episode.name}」編集の準備ができました。プレビュー（間を詰めた確認用）の長さは'+clock_text(length/FPS)+'です。',
-           '正は元の長さで手仕上げする版、プレビューは間を詰めた版です。以下の集計はプレビューのものです。',pause_text(o.config,multi)]
-    lines.extend(initial(items,read(source/'文字起こし.json')))
-    if multi or getattr(o,'zoom',None):lines.append(sync_text.replace('同期済みの素材を使いました。','頭を合わせた素材を使いました。'))
-    parts=breakdown(active,layout['frames'])
-    lines.append(overview(items))
-    if parts:
-        amounts='、'.join(f'{group}{count}件 {ticks/100:.2f}秒' for group,count,ticks in parts)
-        lines.append(f'重なりを除く短縮は合計{sum(p[2] for p in parts)/100:.2f}秒です。内訳は{amounts}。詳細は一覧.mdにあります。')
+           '正は切る前の長さで手仕上げする版、プレビューは間を詰めた版です。']
+    if must:lines.extend(['\n## 必ず残すもの\n',*must])
+    lines.append('\n## 聴いて決める所\n')
+    risks=needs_check(items)
+    if risks:lines.append(risks)
+    if getattr(o,'overlap_note',None):lines.extend(['## かぶりほどき',o.overlap_note])
+    lines.extend(n for n in notices if n not in must and n!=getattr(o,'overlap_note',None))
+    if batch:lines.append(batch)
     for x in items.values():
         if x['group']=='録音前後' and 'Zoom録画' in x['理由']:
             for h in items.values():
                 if h['kind']=='頭' and x['a']<h['b'] and h['a']<x['b'] and x['status']==h['status']=='候補':
                     lines.append(x['label']+'は頭の'+h['label']+'と重なります。')
-    lines.extend(notices)
-    if batch:lines.append(batch)
     report=next(p for p in (d/'判定表.md',source/'判定表.md') if p.exists())
     checks=report.read_text(encoding='utf8').split('## 詳細')[0].strip().replace('試し聴き ','切った後の時刻 ')
     # 引き継ぎ時は旧版の判定表が再利用される。
     checks=checks.replace('# 合格','# 仕上がりの音量は目標どおりです。').replace('# 要確認','# 仕上がりの音を確認してください。')
     checks=checks.replace(' 背景音を確認してください。','の背景の音が大きめです。聴いて、気になれば直してください。')
     lines.append(checks.removeprefix('# '))
-    if needs_check(items):lines.append(needs_check(items))
+    title=layout['title']
+    folder=str(Path(source.parent.name)/source.name).replace('*','&#42;')
+    lines.extend(['\n## 次にすること\n',
+        f'Resolve 21.1以降のプロジェクトマネージャーで「プロジェクトを読み込み」を選び、「{folder}/{title}.drp」を開きます。',
+        f'すぐ聴くには「{title} プレビュー」、手で仕上げるには「{title}」を開きます。',
+        '試し聴き.mp3 は確認用です。完成品はResolveで声の仕上げを通します。「書き出し方を教えて」と頼んでください。'])
     o.custom_tip=custom_notice(o.show_dir,'初回編集') if not o.before else ''
     if o.custom_tip:lines.append(o.custom_tip)
-    other=next((x for x in items.values() if x['group']=='雑音' and x['status']=='未選択'),None)
-    if other:lines.append('次は「'+other['label']+'を下げて」と頼めます。')
-    lines.extend(repair.describe(d,short=True))
-    lines.extend(delivery(layout['title'],source)[:-1])
-    folder=str(Path(source.parent.name)/source.name).replace('*','&#42;')
-    lines.append(f'今回の案内は {folder}/案内.md です。'+location(source))
+    parts=breakdown(active,layout['frames'])
+    lines.extend(['\n## プレビューの集計\n',overview(items)+f' 重なりを除く短縮は合計{sum(p[2] for p in parts)/100:.2f}秒です。'])
+    if multi or getattr(o,'zoom',None):lines.append(sync_text.splitlines()[0].split('全員.wav')[0].replace('同期済みの素材を使いました。','頭を合わせた素材を使いました。'))
+    fixes=repair.describe(d,short=True)
+    if fixes:lines.append(fixes[0])
+    lines.append(f'今回の案内は {folder}/案内.md です。切った所の番号と詳しい結果は {folder}/一覧.md にあります。')
     if batch:lines.append('小さい声は見落とすことがあります。試し聴き.mp3で切り口を確認してください。')
     lines.append(SCREEN)
     return '  \n'.join(lines).replace('  \nDaVinci Resolve 21.1', '\n\nDaVinci Resolve 21.1')
@@ -474,10 +477,29 @@ def delivery(title,folder,manual=False):
     ]
 
 def needs_check(items):
-    labels=[x['label'] for x in items.values() if x['status']=='候補' and
-            (x.get('小さい声や音あり') or x.get('声の重なり（推定）','なし') not in ('','なし')
-             or any(w in x.get('理由','') for w in ('保護','要確認','録画にだけ','保留')))]
-    return ('切る前に確認する候補　'+'、'.join(labels)) if labels else ''
+    entries=[]
+    for x in items.values():
+        if x['status']!='候補':continue
+        risk=x.get('声の重なり（推定）','なし')
+        why=x.get('理由','')
+        if x.get('小さい声や音あり'):reason='小さい声や音があります'
+        elif risk not in ('','なし'):reason='別の声や音が重なる可能性があります'
+        elif any(w in why for w in ('保護','要確認','録画にだけ','保留')):reason=why.split('。')[0][:55]
+        else:continue
+        first=x.get('消える最初の発言') or x.get('前の発言','')
+        last=x.get('消える最後の発言') or x.get('後の発言','')
+        quote=first if first==last and len(first)<=46 else ' … '.join(v for v in (first[:22],last[-22:]) if v)
+        detail='　'.join(v for v in (why or x.get('種類',''),quote,'注意　'+reason if reason not in why else '') if v)
+        entries.append(f"{x['label']}　正 {clock_text(x['a']/FPS,2)}から{seconds(x['b']-x['a'])}　{detail}")
+    return ('切る前に確認する候補（正は切る前の時刻）\n'+'\n'.join(entries)) if entries else ''
+
+
+def new_background(actions,previous):
+    def who(line):
+        return line.rsplit('　',1)[-1].split('の背景の音が大きめ')[0]
+    old={who(a) for a in previous.split('## 詳細')[0].splitlines() if 'の背景の音が大きめ' in a}
+    return [a for a in actions if 'の背景の音が大きめ' in a and who(a) not in old]
+
 
 def updated(o,d,source,length,changes,batch,notes,items,layout):
     state=read(d/'選択.json')
@@ -511,18 +533,32 @@ def updated(o,d,source,length,changes,batch,notes,items,layout):
     for n,x in enumerate(state.get('補修',[]),1):
         before=o.before.get('補修',[])
         if n>len(before) or x!=before[n-1]:lines.append(f"補修{n}番（{x['話者']}）を"+('適用しました。' if x['有効'] else '戻しました。'))
+    previous=(source/'案内.md').read_text() if (source/'案内.md').exists() else ''
     for note in notes:
+        if note and note==getattr(o,'overlap_note',None):
+            from overlap import STALE
+            if STALE in note and note not in previous:
+                missing=next((line for line in note.splitlines() if '照合できません' in line),'')
+                lines.append('かぶりほどき　'+missing+STALE)
+            continue
+        if note and note in previous and (note==getattr(o,'overlap_note',None) or (note.startswith('必ず残す「') and (changes or o.cmd=='undo' or o.restore or o.cut or o.recut) and not getattr(o,'reread',False))):continue
         if note.startswith('今回だけの設定') and not (getattr(o,'once',None) or getattr(o,'clear_once',False)):continue
         if '録音が' in note and not any(note.startswith(f'カット{o.public[n-1]}番') for n in o.cut+o.restore+o.recut):continue
         if note:lines.append(note)
+    if changes:
+        old_risks=set(needs_check(old_items).splitlines())
+        new_risks=[line for line in needs_check(items).splitlines()[1:] if line not in old_risks]
+        if new_risks:lines.extend(['新しく確認が必要な所',*new_risks])
     report=d/'判定表.md'
     if report.exists():
         actions=report.read_text().split('## 詳細')[0].splitlines()
-        lines.extend(a for a in actions if '背景の音が大きめ' in a)
+        prior=source/'判定表.md'
+        lines.extend(new_background(actions,prior.read_text() if prior.exists() else previous))
     if not lines:
         asked=o.cut+o.recut+o.restore
         lines.append('指定済みのため変更なし。'+'、'.join(f'カット{o.public[n-1]}番' for n in asked) if asked else '同じ条件で書き出しました。')
     lines.append(f"プレビューの長さ {clock_text(length/FPS)}。\nResolveで前の版を開いている場合は、新しい「{layout['title']}.drp」を読み込み直してください。\n同じ名前のプロジェクトが残っている場合は、別の名前を付けて読み込んでください。")
-    lines.append('一覧　'+str(Path(source.parent.name)/source.name/'一覧.md'))
+    path=Path(source.parent.name)/source.name
+    lines.append(f'全体は {path}/案内.md、一覧は {path}/一覧.md です。')
     answer='\n'.join(lines)
     return answer.replace('正 ','正（切る前の長さの版） ',1) if '正 ' in answer else answer

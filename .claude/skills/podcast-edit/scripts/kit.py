@@ -5,7 +5,7 @@ from pathlib import Path
 
 sys.dont_write_bytecode = True
 import io, contextlib, guide, programs, reading, secrets
-import timeline, repair
+import timeline, repair, ingest
 import assets, review, speech, sound, choices, storage, sync
 import standard, roundtrip, model_cache, time_request
 
@@ -63,15 +63,63 @@ def check(_):
     print('環境',platform.machine(),'Homebrew', 'あり' if shutil.which('brew') else 'なし')
 
 
-def inspect_inputs(o):
-    if not o.audio:
-        if not programs.names():
-            print(programs.EMPTY)
-            return
-        programs.inventory()
-        print('どの番組のどの回ですか？')
-        return
+def next_step(o):
+    """編集準備の進め方を、指定した回の保存済み記録だけから復元する。"""
+    import overlap,shlex
+    def show(*args):
+        print(shlex.join(['python3','-B','.claude/skills/podcast-edit/scripts/kit.py',*map(str,args)]))
+    if not o.audio:return show('inspect')
     programs.bind(o)
+    folder=programs.location(o.folder)
+    d=o.work
+    if not programs.approved(o):return show('question',folder)
+    media=ingest.files(o.folder)
+    videos=[f for f in media if f.suffix.lower() in programs.VIDEO]
+    measured=sound.read(d/'測定.json') if (d/'測定.json').is_file() else None
+    paths=([o.folder/n for n,_ in measured['素材']] if measured else
+           [f for f in media if f.suffix.lower() in programs.AUDIO])
+    if not paths or any(f not in media for f in paths):return show('inspect',folder)
+    audio=[programs.location(f) for f in paths]
+    need_video=not measured or (measured.get('同期') or {}).get('video_digest') or (d/'映像のみ.mp4').exists()
+    if need_video and len(videos)>1:
+        print('録画が複数あります。使用した録画を本人に確認してください。')
+        return show('inspect',folder)
+    zoom=['--zoom',programs.location(videos[0])] if need_video and videos else []
+    if not measured:return show('analyze',*audio,*zoom)
+    if not (d/'文字起こし.json').exists():
+        return show('cloud-check' if o.profile.get('Auphonic') else 'transcribe',*audio)
+    progress=reading.load(d)
+    if not reading.complete(progress) or progress['字幕版']!=reading.version(d) or set(progress.get('残す行',{}))!=set(review.requests(o.show_dir,sound.read(d/'文字起こし.json'))[1]):
+        return show('review',folder)
+    if (d/'編集履歴.json').exists():
+        last=history(d)[-1]
+        if last.get(reading.STATE)==progress and last.get('判断')==sound.read(d/'判断.json'):
+            if o.profile.get('場所')=='別々' and len(paths)>1:
+                state=overlap.cached(d)
+                if 'moves' not in state:return show('overlap',folder)
+                if '## かぶりほどき' not in (d/'一覧.md').read_text():return show('export',*audio,*zoom)
+            return show('status',folder)
+    return show('export',*audio,*zoom)
+
+
+def inspect_inputs(o):
+    if o.episode or o.confirm_copy:
+        return ingest.run(o)
+    names=programs.names()
+    if not names:
+        print(programs.EMPTY)
+        return
+    show=ingest.show_for(o.show) if o.show else None
+    if not o.audio:
+        if show:print('番組',show.name)
+        else:programs.inventory()
+        print('どの回ですか？' if show or len(names)==1 else 'どの番組のどの回ですか？')
+        return
+    path=programs.checked(Path(o.audio[0]).expanduser())
+    if not any(path.is_relative_to(programs.home(programs.SHOWS/n)) for n in names):
+        return ingest.run(o)
+    programs.bind(o)
+    if show and not show.samefile(o.show_dir):die('指定された番組と素材の番組が違います。')
     print('作業先',programs.location(o.work))
     for base in [o.folder,o.work]:
         if not base.is_dir():continue
@@ -79,19 +127,23 @@ def inspect_inputs(o):
             if not f.is_symlink() and f.is_file() and f.suffix.lower() in ('.vtt','.srt','.drp','.otio','.fcpxml','.md','.mp3','.wav','.json'):
                 if base==o.folder and f.suffix.lower() in programs.AUDIO:continue
                 print('ファイル',programs.location(f))
+    media=[]
     for path in sorted(o.folder.iterdir()):
         ext=path.suffix.lower()
         if ext not in programs.AUDIO | programs.VIDEO:continue
         programs.checked(path)
         if not path.is_file():continue
+        media.append(path)
         video=ext in programs.VIDEO
         _,fmt=sound.probe(path,'v' if video else 'a')
         print("録画" if video else "音源",programs.location(path),display(float(fmt["duration"])))
+    if media and not (o.work/'測定.json').exists():ingest.space(media,o.folder)
 
 
 def analyze(o):
     paths,d = session(o)
     zoom=Path(o.zoom).resolve() if o.zoom else None
+    if not (d/'測定.json').exists():ingest.space(paths+([zoom] if zoom else []),d)
     model=sync.plan(paths,zoom,o.aligned)
     seconds=model["frames"]/FPS if model else max(float(sound.probe(p)[1]["duration"]) for p in paths)
     if not (d/'測定.json').exists():
@@ -99,8 +151,6 @@ def analyze(o):
                                  bool(model and not model['unchanged']))
         if shutil.disk_usage(d).free<need:
             die(f'準備には合計{need/1e9:.1f} GBが目安です。あと{math.ceil((need-shutil.disk_usage(d).free)/1e6)} MBの空きが必要です。原本と前の結果は残っています。')
-        kept=storage.retained_size(seconds,len(paths),seconds if zoom else 0)
-        print(f'準備には一時ファイルも含めて、合計{need/1e9:.1f} GBの空きを見込んでください（終了後に残る目安はこのうち約{kept/1e9:.1f}GBです）。')
     storage.check_space(seconds,len(paths),shutil.disk_usage(d).free,phase="解析",
                         aligned=bool(model and not model["unchanged"]))
     if (d/"測定.json").exists() and sound.read(d/"測定.json").get("同期")!=model:
@@ -617,7 +667,7 @@ def render(o,paths,source,d,c,zoom):
             notes.append(f'カット{o.public[i-1]}番（{review.kind_label(m,k,a,b)}）は個別の録音がなく、'+notice)
     must=review.must_keep(o.show_dir,o.config,segs,keep,role_lines)
     if not o.before or not changes:notes.extend(must)
-    else:notes.extend(x for x in must if '切れています' in x or '残っていません' in x)
+    else:notes.extend(x for x in must if '切れています' in x or '残っていません' in x or '見つかりません' in x)
     if not o.before:
         removable=[]
         for n,path in enumerate(paths,1):
@@ -625,7 +675,11 @@ def render(o,paths,source,d,c,zoom):
             if f.is_file():removable.append(f'{f.name}（{f.stat().st_size/1e6:.1f} MB）')
         if removable:cleanup=('編集を終えたら片付けてもよい中間音声は '+ '、'.join(removable)+' です。変更時に作り直せます。ほかのファイルは残してください。')
     if getattr(o,"overlap_note",None):notes.append(o.overlap_note)
-    guide.save_lists(d)
+    from programs import pause_text
+    details=['## 編集の内訳',pause_text(o.config,len(paths)>1)]
+    details.extend(guide.initial(guide.catalog(d),segs))
+    if model:details.extend(['## 録音合わせ',sync.brief(paths,model)])
+    guide.save_lists(d,getattr(o,'overlap_list',None),details)
     if not o.before and removable:(d/'片付け.md').write_text(cleanup+'\n',encoding='utf8')
     message,saved=guide.message(o,d,source,length,changes,batch,notes,sync.brief(paths,model),must)
     if o.profile.get("Auphonic"):
@@ -638,7 +692,13 @@ def render(o,paths,source,d,c,zoom):
 p = argparse.ArgumentParser()
 s = p.add_subparsers(dest="cmd", required=True)
 s.add_parser("check").set_defaults(f=check)
+q=s.add_parser("next")
+q.add_argument("audio",nargs="*")
+q.set_defaults(f=next_step)
 q=s.add_parser("inspect")
+q.add_argument("--show")
+q.add_argument("--episode")
+q.add_argument("--confirm-copy")
 q.add_argument("audio",nargs="*")
 q.set_defaults(f=inspect_inputs)
 for name,fn in [('question',programs.question),('review',receive)]:

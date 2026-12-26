@@ -379,7 +379,8 @@ def current(w,d,meta):
     if not cache or signature(w,d,meta)!=cache['key']:return None
     return cache.get('moves') if cache.get('方式')==2 or cache.get('moves') else None
 
-PAGE=100
+PAGE=8
+PAGE_BYTES=4800
 
 def substantive(text):
     text=re.sub(r'[\W_]+','',text)
@@ -404,16 +405,56 @@ def begin(key,items,voices):
     if not selected:state['moves']=[]
     return state
 
-def page(state):
-    start=len(state['partial'])
-    return state['items'][start:start+PAGE]
+def question(c,j):
+    return json.dumps(dict(問=j,no=c['no'],話者=c['pair'],範囲=[c['a']/FPS,c['b']/FPS],文脈=c['context']),ensure_ascii=False,separators=(',',':'))
 
-def summary(state):
+def page(state):
+    how=bool(state.get('picked'))
+    start=len(state.get('how',[])) if how else len(state['partial'])
+    rows=[]
+    size=0
+    for c in (state['picked'] if how else state['items'])[start:start+PAGE]:
+        size+=len(question(c,start+len(rows)+1).encode())+1
+        if rows and size>PAGE_BYTES:break
+        rows.append(c)
+    return rows
+
+STALE='編集が変わったため、判定し直していません。必要なら「かぶりを見直して」と頼んでください。'
+
+def display(o,w,d,meta,keep,moves):
+    # 判定の適用は current の完全一致だけ。以下は以前の確認箇所を案内するための照合。
+    state=cached(w)
+    if not state:return
+    index='かぶり照合.json'
+    def basis(folder,layout):
+        files=['文字起こし.json']+[s['file'] for s in layout['sources']]
+        return [state['key'],layout['frames'],[s['label'] for s in layout['sources']],
+                [digest(folder/f if (folder/f).is_file() else w/f) for f in files]]
+    if state.get('方式')!=2 or 'moves' not in state:
+        o.overlap_note=o.overlap_list=STALE
+        return
+    if moves is not None:
+        save(d/index,basis(d,meta))
+        valid=None
+    else:
+        prior=read(w/index) if (w/index).exists() and assets.valid(w,'編集',index) else None
+        if not prior or prior[0]!=state['key']:
+            old=read(w/'配置.json')
+            prior=basis(w,old) if signature(w,w,old)==state['key'] else None
+            if prior:save(d/index,prior)
+        valid=set()
+        if prior and prior==basis(d,meta):
+            count=len(meta['sources'])
+            spans=usable(next(drp.plans(d,meta['title'],count,{},{}))[1],meta['frames'],count)
+            valid={c['no'] for c in state['items'] if any(a<=c['a'] and c['b']<=b for a,b in spans)}
+    o.overlap_note=summary(state,keep,False,valid)
+    o.overlap_list=summary(state,keep,True,valid)
+
+def summary(state,keep=None,full=False,valid=None):
     seen=len(state['items'])
     total=state['全件']
-    msg=f'重なり{total}件のうち{seen}件を確認し、{total-seen}件を省きました。'
-    if total>seen:msg+='両方に相づち以外の3文字以上の言葉がある場合に絞りました。'
     reasons=Counter()
+    checks={}
     if seen and len(state['answers'])==2:
         by=[{r['no']:r for r in turn} for turn in state['answers']]
         chosen={r['no'] for r in state['picked']}
@@ -425,28 +466,62 @@ def summary(state):
             if move==0:reason='両方とも移動不要'
             elif move==1:reason='2回の判断が不一致'
             elif round(sum(v['confidence'] for v in votes)/2,3)<CHOICE['min_mean_confidence']:reason='確かさ不足'
-            else:reason='上限外'
+            else:reason='1回に動かす件数を超えた'
             reasons[reason]+=1
-    for _,why in state.get('skips',[]):reasons[why]+=1
-    msg+=f"移動{len(state['moves'])}件。"
-    if reasons:msg+='見送りの内訳は'+'、'.join(f'{r} {n}件' for r,n in reasons.items())+'。'
-    if not total:msg+='検出条件に合う重なりがありません。'
-    return msg
+            if move:checks[n]=reason
+    for n,why in state.get('skips',[]):
+        if why.startswith('残す判断：'):
+            reasons['そのまま残すことを選択']+=1
+        else:
+            reasons['安全に動かせない']+=1
+            checks[n]='安全に動かせない'
+    moved=len(state['moves'])
+    if moved:first=f'かぶりほどき版の対象が決まりました。移動は{moved}件です。'
+    else:
+        why=('安全に動かせると判断できた所がない' if checks else
+             '確認の対象になる重なりがない' if not seen else '動かす必要のある所がなかった')
+        first='かぶりほどき版は作っていません。'+why+'ためです。'
+    lines=[first,f'重なり{total}件のうち{seen}件を文字と時刻から判定しました。音は聴いていません。']
+    if total>seen:lines.append(f'両方に相づち以外の3文字以上の言葉がない{total-seen}件を対象から外しました。')
+    if valid is not None:
+        skipped=len(checks.keys()-valid)
+        checks={i:r for i,r in checks.items() if i in valid}
+        lines=[STALE,'前の判定は文字と時刻によるもので、音は聴いていません。']
+        if moved:lines.append('前のかぶりほどき版の移動は今回の版には適用していません。')
+        if skipped:lines.append(f'前の確認箇所のうち{skipped}件は今の配置で照合できません。')
+        reasons.clear()
+    if checks:
+        lines.append(f'聴いて確認してほしい所は{len(checks)}件です。正は切る前、プレビューは詰めた後の時刻です。')
+        for c in sorted((r for r in state['items'] if r['no'] in checks),key=lambda r:r['a'])[:None if full else 3]:
+            a,b=c['a'],c['b']
+            clock=lambda x:sound.clock_text(x/FPS,2)
+            preview=lambda x:sum(max(0,min(x,r)-l) for l,r in keep) if keep is not None else x
+            x,y=preview(a),preview(b)
+            at=clock(x)+'〜'+clock(y) if x<y else 'カット内（つなぎ目 '+clock(x)+'）'
+            lines.append(f"正 {clock(a)}〜{clock(b)} ／ プレビュー {at}　{checks[c['no']]}")
+        if not full and len(checks)>3:lines.append('続きは同じ回の「作業/一覧.md」にあります。')
+    if reasons and full:lines.append('動かさなかった理由　'+'、'.join(f'{r} {n}件' for r,n in reasons.items()))
+    return '\n'.join(lines)
 
 def prompt(o,state):
     if 'moves' in state:
-        print('かぶりほどきの判定終了。'+summary(state)+('同じ条件で書き出してください。' if state['moves'] else '正とプレビューだけを使います。'))
+        file=o.work/'区間.json'
+        print(summary(state,read(file)['keep'] if file.exists() else None))
+        print('判定終了。同じ素材と録画指定で書き出してください。')
         return
     q=state.get('picked')
-    print('受付',state['token'],'動かし方' if q else f"場所選び {len(state['answers'])+1}/2　第{len(state['partial'])//PAGE+1}区間／全{(len(state['items'])+PAGE-1)//PAGE}区間")
+    start=len(state.get('how',[])) if q else len(state['partial'])
+    rows=page(state)
+    print('受付',state['token'],'動かし方' if q else f"場所選び {len(state['answers'])+1}/2",
+          f"{start+1}〜{start+len(rows)}件目／全{len(q or state['items'])}件")
     submissions.announce(o,state['token'])
-    for j,c in enumerate(q or page(state),1):
-        print(json.dumps(dict(問=j,no=c['no'],話者=c['pair'],範囲=[c['a']/FPS,c['b']/FPS],文脈=c['context']),ensure_ascii=False,separators=(',',':')))
+    for j,c in enumerate(rows,start+1):print(question(c,j))
 
 def accept(state,rows):
     how=bool(state.get('picked'))
     field='q' if how else 'no'
-    expected=set(range(1,len(state['picked'])+1)) if how else {c['no'] for c in page(state)}
+    start=len(state.get('how',[]))
+    expected=set(range(start+1,start+1+len(page(state)))) if how else {c['no'] for c in page(state)}
     if not isinstance(rows,list) or len(rows)!=len(expected):raise ValueError
     for r in rows:
         if not isinstance(r,dict) or type(r[field])!=int or r[field] not in expected or not isinstance(r.get('reason',''),str):raise ValueError
@@ -457,7 +532,9 @@ def accept(state,rows):
             if not r['reason'].strip() or any(k in r for k in ('mover','scope','word_start','place_after_end')):raise ValueError
             r['choice']='残す'
         elif r['scope'] not in ('一言','送る') or r['mover'] not in state['picked'][r['q']-1]['pair'] or any(not re.fullmatch(r'\d+:[0-5]\d(?:\.\d+)?',r[k]) for k in ('word_start','place_after_end')):raise ValueError
-    if how:return True
+    if how:
+        state.setdefault('how',[]).extend(rows)
+        return len(state['how'])==len(state['picked'])
     state['partial'].extend(rows)
     if len(state['partial'])==len(state['items']):
         state['answers'].append(state['partial'])
@@ -489,7 +566,7 @@ def run(o):
         try:how=accept(state,rows)
         except (ValueError,TypeError,KeyError):stop('この区切りの全番号を1回ずつ提出してください。動かし方には各問の指定か残す理由が必要です。未受理です。')
         if how:
-            state['moves'],state['skips']=safe_moves(state,rows,voice_set(w,meta),keeps,meta['frames'])
+            state['moves'],state['skips']=safe_moves(state,state['how'],voice_set(w,meta),keeps,meta['frames'])
     elif state.get('key')==key and state.get('方式')==2:
         return prompt(o,state)
     else:

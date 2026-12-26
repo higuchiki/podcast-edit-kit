@@ -58,7 +58,7 @@ def run():
         if p.normalized(name) not in p.names():stop('登録した番組を指定してください。')
         msg=p.custom_notice(p.SHOWS/name,stage,record=True)
         if o.finish is not None:
-            print(f'「{name}」のセットアップが終わりました。番組フォルダに回ごとのフォルダを作り、直下か「収録」に素材を入れてください。')
+            print(f'「{name}」のセットアップが終わりました。素材は番組の回のフォルダに自分で入れるか、素材の場所と回の名前を伝えて取り込みを頼めます。')
         if msg:print(msg)
         if o.finish is not None:
             print('次からは、Claude Code（またはCodex）でこのフォルダを開いてから頼んでください：')

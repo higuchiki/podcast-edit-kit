@@ -81,7 +81,7 @@ def generate(paths,source,d,m,c,total):
             if sound.pcm_data(f)[1]!=total*STEP*3:stop('補修用の長さが一致しません。')
         found.extend(inspect(out,master,p.name))
         if '_cloud' in c:sound.ff('-i',out,'-c:a','flac','-sample_fmt','s32',d/out.with_suffix('.flac').name)
-    return dict(音量調整dB=gains,推定数=len(found),候補=sorted(found,key=lambda x:(-x[0],x[2],x[1]))[:10])
+    return dict(音量調整dB=gains,推定数=len(found),候補=sorted(found,key=lambda x:(-x[0],x[2],x[1])))
 
 
 def blend(file,base,spans):
@@ -148,8 +148,11 @@ def describe(d,number=None,short=False):
     if number is not None:return lines
     if short:lines=[]
     if data['推定数']:
-        lines.append(f"補修の候補 {data['推定数']}件（長い順に最大10件）。音からの推定です。雑音や隣の人の声の場合もあります。聴いて確かめてください。")
-        for _,name,a,b in data['候補']:
+        rows=data['候補']
+        lines.append(f"補修の候補は{data['推定数']}件です。声が小さく削られたかもしれない所です。音からの推定なので、聴いて確かめてください。")
+        if short and len(rows)>3:lines.append('長い順に3件を示します。残りは一覧.mdにあります。')
+        if not short and len(rows)<data['推定数']:lines.append('以前の出力で記録された分のみ表示します。')
+        for _,name,a,b in (rows[:3] if short else rows):
             lines.append(name+'　'+show(a*FPS/100,b*FPS/100))
     return lines
 

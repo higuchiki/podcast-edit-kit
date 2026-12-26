@@ -166,7 +166,13 @@ def run(o,entries,validate):
             if o.head!=('候補' if head else 'なし'):raise ValueError('冒頭を検討し、頭の候補の有無を指定してください')
     except (ValueError,TypeError,KeyError,IndexError) as exc:
         if not o.add:show(o,state,rows,items)
-        stop(f'未受理です。{exc}。この区間だけ直して再提出してください。')
+        hint=str(exc)
+        if 'が行内に複数回' in hint:
+            hint=hint.split('が行内')[0]+'を前後の言葉も含めて一度だけ現れる引用に直してください'
+        elif isinstance(exc,KeyError):hint=f'「{exc.args[0]}」の項目を補ってください'
+        elif '対応付け' in hint:hint=hint.split('を本文')[0]+'を本文と語の両方にある引用に直してください'
+        elif isinstance(exc,(TypeError,IndexError)):hint='この区間の候補を指定の項目名と型で書き直してください'
+        stop(f'AI用・未受理です。{hint}。')
     if not o.add:
         if state.get('残す行'):
             for x in answers:state['残す行'][x['必ず残す']].extend(sorted(set(x['行'])))

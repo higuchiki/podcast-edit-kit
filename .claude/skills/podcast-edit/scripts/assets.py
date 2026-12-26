@@ -168,7 +168,7 @@ def render(paths,source,d,m,c,keep,reductions,zoom,phase,full,patches,state,mast
             if int(stream['duration_ts'])!=expected or stream['time_base']!='1/48000':
                 sound.stop('計算と音声の長さが一致しません')
         def measure(i):
-            if i==len(paths):return sound.stats(total)
+            if i==len(paths):return sound.stats(total,keep)
             if i in changed:return sound.stats(final[i])
             return old['after'][i]
         with ThreadPoolExecutor(max_workers=2) as pool:
