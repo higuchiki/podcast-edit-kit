@@ -59,6 +59,9 @@ def check(_):
 
 def inspect_inputs(o):
     if not o.audio:
+        if not programs.names():
+            print(programs.EMPTY)
+            return
         programs.inventory()
         print('どの番組のどの回ですか？')
         return

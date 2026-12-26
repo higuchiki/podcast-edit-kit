@@ -45,8 +45,13 @@ def names():
                   and (p/'設定.json').is_file())
 
 
+EMPTY = '番組がまだありません。「新しい番組を追加して。名前は○○。第 1 回の収録フォルダも作って」のように、番組の名前を入れて頼んでください。'
+
+
 def ask():
-    stop('番組の一覧　'+'、'.join(names())+'。どの番組のどの回ですか？')
+    shows=names()
+    if not shows:stop(EMPTY)
+    stop('番組の一覧　'+''.join(f'「{n}」' for n in shows)+'。どの番組のどの回ですか？')
 
 
 def validate(values,label):
