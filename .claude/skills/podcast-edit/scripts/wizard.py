@@ -46,16 +46,24 @@ def run():
     ap.add_argument('--answer')
     ap.add_argument('--edit',type=int)
     ap.add_argument('--save',action='store_true')
+    ap.add_argument('--finish',metavar='番組')
     ap.add_argument('--custom',nargs=2,metavar=('番組','段階'))
     o=ap.parse_args()
-    if o.custom:
-        name,stage=o.custom
+    if o.finish is not None or o.custom:
+        if o.finish is not None and o.custom:stop('完了の案内は単独で指定してください。')
+        name,stage=(o.finish,'セットアップ') if o.finish is not None else o.custom
         p.name_ok(name)
         if o.answer is not None or o.edit is not None or o.save or stage=='初回編集':
             stop('カスタマイズの案内は単独で指定してください。')
         if p.normalized(name) not in p.names():stop('登録した番組を指定してください。')
         msg=p.custom_notice(p.SHOWS/name,stage,record=True)
+        if o.finish is not None:
+            print(f'「{name}」のセットアップが終わりました。番組フォルダに回ごとのフォルダを作り、直下か「収録」に素材を入れてください。')
         if msg:print(msg)
+        if o.finish is not None:
+            print('次からは、Claude Code（またはCodex）でこのフォルダを開いてから頼んでください：')
+            print(p.ROOT)
+            print(f'「{name}の次の回を編集準備して」')
         return
     p.safe(draft)
     state=read(draft) if draft.exists() else {}
