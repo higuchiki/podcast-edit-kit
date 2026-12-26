@@ -29,15 +29,19 @@ def payload(title,n,room,method='dynamic'):
 
 def quota(client,seconds):
     user=client.api('GET','/user.json')
-    credit=float(user['credits'])*3600
-    if not math.isfinite(credit) or credit<0:stop('残り枠を確認できません。送信しません。')
-    kind=str(user.get('account_type') or user.get('plan') or '').lower()
-    paid=kind in ('paid','subscription','recurring','one_time','one-time','purchased') or user.get('is_paid') is True
-    free=kind in ('free','trial') or user.get('is_paid') is False
-    if user.get('is_free') is True:free=True
-    if user.get('is_free') is False and not free:paid=True
-    for field in ('one_time_credits','purchased_credits','credits_one_time'):
-        if float(user.get(field) or 0)>=seconds/3600:paid=True
+    def hours(field):
+        value=user.get(field)
+        try:
+            if isinstance(value,bool):raise ValueError
+            amount=float(value)
+            if not math.isfinite(amount*3600) or amount<0:raise ValueError
+            return amount
+        except (ValueError,TypeError,OverflowError):
+            stop('残り枠を確認できません。送信しません。')
+    credit=hours('credits')*3600
+    paying=user.get('is_paying_user')
+    paid=paying is True or ('onetime_credits' in user and hours('onetime_credits')>=seconds/3600)
+    free=paying is False
     label='有料枠あり' if paid else '無料' if free else '種類不明'
     print(f'Auphonic（{label}）　残り {clock_text(credit)}、今回 {clock_text(seconds)}（分:秒）。')
     if seconds>=1200 and not paid:
@@ -126,7 +130,7 @@ def handle(o,paths,d):
     except SystemExit as e:
         stop(str(e)+'\nMac内の処理へ自動では切り替えません。どうしますか？')
     except Exception:
-        stop('通信・認証・結果の確認に失敗しました。再送せず、依頼があれば状態を確認してください。Mac内の処理へは切り替えていません。どうしますか？')
+        stop('Auphonicの処理結果を確認できませんでした。再送せず、依頼があれば状態を確認してください。Mac内の処理へは切り替えていません。どうしますか？')
 
 
 def _run(o,paths,d):

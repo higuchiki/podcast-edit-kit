@@ -57,30 +57,55 @@ def endpoint(url,signed=False):
     return u.hostname,u.path+('?'+u.query if u.query else '')
 
 
+def verified_context():
+    try:
+        context=ssl.create_default_context()
+        if context.cert_store_stats()['x509_ca']==0:
+            context.load_verify_locations(cafile='/etc/ssl/cert.pem')
+        return context
+    except OSError:
+        stop('証明書を読み込めないため、通信を開始できません。')
+
+
+def rejected(status):
+    if status in (401,403):stop('認証に失敗しました。登録とアクセス権を確認してください。')
+    if status in (408,504):stop('通信が時間切れになりました。再送せず状態を確認してください。')
+    stop('Auphonicが処理の受付を拒否しました。再送せず状態を確認してください。')
+
+
 class Client:
     def __init__(self):
         self._key=keychain()
         if not self._key:stop('APIキーが未登録です。')
 
     def request(self,method,url,body=None,headers=None,out=None,signed=False):
+        try:
+            return self._request(method,url,body,headers,out,signed)
+        except ssl.SSLCertVerificationError:
+            stop('証明書を検証できないため、通信を停止しました。')
+        except TimeoutError:
+            stop('通信が時間切れになりました。再送せず状態を確認してください。')
+        except (OSError,http.client.HTTPException):
+            stop('通信が正常に完了しませんでした。再送せず状態を確認してください。')
+
+    def _request(self,method,url,body,headers,out,signed):
         host,path=endpoint(url,signed)
         h=dict(headers or {})
         if not signed:h['Authorization']='Bearer '+self._key
         conn=http.client.HTTPSConnection(host,timeout=1800 if out or headers else 60,
-                                         context=ssl.create_default_context())
+                                         context=verified_context())
         try:
             conn.request(method,path,body=body,headers=h)
             response=conn.getresponse()
-            if response.status in (401,403):stop('認証またはアクセスに失敗しました。本人が登録と権限を確認してください。')
             if out and not signed and response.status in (301,302,303,307,308):
                 return self.request('GET',response.getheader('Location',''),out=out,signed=True)
-            if not 200<=response.status<300:stop('Auphonicが処理を受け付けませんでした。再送せず状態を確認してください。')
+            if not 200<=response.status<300:rejected(response.status)
             if out:
                 with out.open('xb') as f:shutil.copyfileobj(response,f)
                 return
             doc=json.loads(response.read().decode())
-            if doc.get('error_code') or int(doc.get('status_code',200))>=400:
-                stop('Auphonicがエラーを返しました。状態を確認してください。')
+            status=int(doc.get('status_code',200))
+            if doc.get('error_code') or status>=400:rejected(status)
             return doc.get('data') or {}
         finally:conn.close()
 
