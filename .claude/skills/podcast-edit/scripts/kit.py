@@ -627,9 +627,11 @@ def render(o,paths,source,d,c,zoom):
     if getattr(o,"overlap_note",None):notes.append(o.overlap_note)
     guide.save_lists(d)
     if not o.before and removable:(d/'片付け.md').write_text(cleanup+'\n',encoding='utf8')
-    message=guide.message(o,d,source,length,changes,batch,notes,sync.brief(paths,model))
-    if o.profile.get("Auphonic"):message=message.replace("全員.wav","全員.flac")
-    (d/"案内.md").write_text(message+"\n",encoding="utf8")
+    message,saved=guide.message(o,d,source,length,changes,batch,notes,sync.brief(paths,model),must)
+    if o.profile.get("Auphonic"):
+        message=message.replace("全員.wav","全員.flac")
+        saved=saved.replace("全員.wav","全員.flac")
+    (d/"案内.md").write_text(saved+"\n",encoding="utf8")
     return message
 
 
@@ -675,6 +677,7 @@ q.add_argument("--zoom")
 q.add_argument("audio",nargs="*")
 group=q.add_mutually_exclusive_group()
 group.add_argument('--delivery',action='store_true')
+group.add_argument('--manual-delivery',action='store_true')
 group.add_argument('--free-version',action='store_true')
 group.add_argument("--kind",default="cut")
 group.add_argument("--cut",type=int)

@@ -68,10 +68,7 @@ def inspect(row,segs,m):
         row[3]='候補'
         print("番号指定を反映する前の判定：",k,display(s),risk,'確認待ちの候補に変更')
     # リスク判定は従来どおり。表示だけ、丸めた区間に入る文字・語に絞る。
-    excerpts=[]
-    for g in hits:
-        part=quote(g,a,b)
-        if part:excerpts.append(g['speaker']+'「'+part.replace('\n',' ')+'」')
+    excerpts=[speaker+'「'+part.replace('\n',' ')+'」' for speaker,part in quotations(hits,a,b)]
     first=excerpts[0] if excerpts else '該当字幕なし'
     last=excerpts[-1] if excerpts else '該当字幕なし'
     return first,last,risk
@@ -201,6 +198,44 @@ def current(rows,keep,total,public=None):
             why='一部は別のカットで切れています。'+why
         actual.append([s,t,k,verdict,why])
     return actual
+
+
+def excerpt(text,segs,limit=20,before=False):
+    if len(text)<=limit:return text
+    edge=len(text)-limit if before else limit
+    cursor=0
+    for g in segs:
+        for word,_,_ in g.get('words',[]):
+            word=word.strip()
+            if not word:continue
+            at=text.find(word,cursor)
+            if at<0:continue
+            cursor=at+len(word)
+            if at<edge<cursor:
+                edge=at if before else cursor
+                break
+        if cursor>=edge:break
+    if before:return ('…' if edge else '')+text[edge:]
+    return text[:edge]+('…' if edge<len(text) else '')
+
+
+def quotations(segs,start,end):
+    # 認識の行境界は語境界とは限らない。同じ人の連続した文だけつなぐ。
+    out=[]
+    prev=None
+    for g in segs:
+        if g['start']>=end or g['end']<=start:continue
+        text=quote(g,start,end)
+        if not text:
+            prev=None
+            continue
+        who=g.get('speaker','')
+        if (prev and out[-1][0]==who and 0<=round((g['start']-prev['end'])*sound.FPS)<=12
+                and not out[-1][1].endswith(('。','！','？','!','?'))):
+            out[-1]=(who,out[-1][1]+text)
+        else:out.append((who,text))
+        prev=g
+    return out
 
 
 def quote(g,start,end):

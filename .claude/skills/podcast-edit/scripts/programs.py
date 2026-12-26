@@ -211,7 +211,8 @@ def locate(values,folder_ok=False):
         p=checked(Path(value).expanduser())
         if folder_ok and p.is_dir():folder=p
         elif p.is_file() and p.suffix.lower() in AUDIO:folder=p.parent
-        else:stop('収録フォルダの話者別音声を指定してください。')
+        elif not p.exists():stop(f'「{p.name}」が見つかりません。収録場所にある音源の名前を確認してください。')
+        else:stop(f'「{p.name}」は対応する音声ファイルではありません。混合音なら全員の声が入った音源を1本指定してください。')
         dirs.add(folder)
     if len(dirs)!=1:stop('別の番組・回の音源が混ざっています。1回ずつ指定してください。')
     folder=dirs.pop()
@@ -237,8 +238,18 @@ def locate(values,folder_ok=False):
 
 
 def bind(o):
-    folder,o.show_dir,o.episode=locate(o.audio,o.cmd in ('overlap','repair-import','inspect','settings','status','question','review','consent','restore-judgment'))
+    folder,o.show_dir,o.episode=locate(o.audio,True)
     o.profile=profile(o.show_dir)
+    if o.cmd in ('analyze','transcribe','export','undo') or o.cmd.startswith('cloud-'):
+        mixed='混合' in o.profile.get('録り方','').split()
+        inputs=[checked(Path(v).expanduser()) for v in o.audio]
+        if any(v.is_dir() for v in inputs):
+            if len(inputs)!=1:stop('収録場所と音声ファイルを一緒に指定せず、音源だけを指定してください。')
+            if not mixed:stop('フォルダが指定されています。個別録音は各音声ファイルをいつもと同じ順で指定してください。')
+            inputs=[checked(v) for v in folder.iterdir() if v.suffix.lower() in AUDIO and checked(v).is_file()]
+        if mixed and len(inputs)!=1:
+            stop(f'混合音の音源が{len(inputs)}本です。全員の声が入った音声ファイルを1本指定してください。')
+        o.audio=[str(v) for v in inputs]
     if o.cmd=='repair-import':o.incoming=o.src;o.src=None
     for field,label,types in [('zoom','録画',VIDEO),('src','字幕',{'.vtt','.srt'})]:
         value=getattr(o,field,None)

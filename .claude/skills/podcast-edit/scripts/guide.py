@@ -232,8 +232,8 @@ def status(o):
         title=read(d/'配置.json')['title']
         print(f'開けるかは未確認。Resolve 21.1以降で、まず{title}.drpを読み込んで試す')
         return
-    if o.delivery:
-        print('\n\n'.join(delivery(read(d/'配置.json')['title'],d)))
+    if o.delivery or o.manual_delivery:
+        print('\n\n'.join(delivery(read(d/'配置.json')['title'],d,o.manual_delivery)))
         return
     if o.repair is not None or o.kind in ('repair','補修'):
         if not (d/'補修.json').exists():stop('補修を確認するには書き出し直してください。')
@@ -324,9 +324,9 @@ def brief(x,segs=()):
                 if len(''.join(context))>20:break
             if len(''.join(context))>len(excerpt):
                 excerpt=''.join(context)
-                text='付近の『'+excerpt[:20]+('…' if len(excerpt)>20 else '')+'』'
+                text='付近の『'+review.excerpt(excerpt,(g for g in segs if g['end']>x['start']))+'』'
                 return x['label']+'（正 '+clock_text(x['start'])+text+'）'
-        text='『'+excerpt[:20]+('…' if len(excerpt)>20 else '')+'』' if excerpt else x['種類']
+        text='『'+review.excerpt(excerpt,(g for g in segs if g['end']>x['start']))+'』' if excerpt else x['種類']
     return x['label']+'（正 '+clock_text(x['start'])+'の'+text+'）'
 
 
@@ -351,8 +351,7 @@ def initial(items,segs):
     rows=sorted(items.values(),key=lambda x:x['a'])
     for x in rows:
         if x['group']=='内容' and cut(x):
-            quotes=[review.quote(g,x['start'],x['end']) for g in segs
-                    if g['start']<x['end'] and g['end']>x['start']]
+            quotes=[text for _,text in review.quotations(segs,x['start'],x['end'])]
             gone=' ／ '.join('「'+q+'」' for q in quotes if q) or words(x)
             reason=x['理由'] or x['種類']
             out.append(f"{x['label']}　{span(x['a'],x['b'])}　{gone}　{x['種類']}（{reason}）")
@@ -400,15 +399,23 @@ def concise_changes(changes,items,old,excluded,bulk=None,old_keep=()):
     return lines
 
 
-def message(o,d,source,length,changes,batch,notices,sync_text):
+def message(o,d,source,length,changes,batch,notices,sync_text,must):
     items=catalog(d)
     layout=read(d/'配置.json')
     if o.before:
         if getattr(o,'overlap_note',None) and not changes and len(o.history)==1 and (source/'案内.md').is_file():
             prev=(source/'案内.md').read_text().strip()
-            if '編集の準備ができました' in prev and o.overlap_note not in prev:
-                return prev.removesuffix(SCREEN).rstrip()+'\n\n'+o.overlap_note+'\n\n'+SCREEN
-        return updated(o,d,source,length,changes,batch,notices,items,layout)
+            if prev.startswith(f'「{o.episode.name}」編集の準備ができました') and o.overlap_note not in prev:
+                result=prev.removesuffix(SCREEN).rstrip()+'\n\n'+o.overlap_note+'\n\n'+SCREEN
+                return result,result
+        reply=updated(o,d,source,length,changes,batch,notices,items,layout)
+        current=summary(o,d,source,length,None,must,sync_text,items,layout)
+        return reply,reply+'\n\n## 今の全体の案内\n\n'+current
+    result=summary(o,d,source,length,batch,notices,sync_text,items,layout)
+    return result,result
+
+
+def summary(o,d,source,length,batch,notices,sync_text,items,layout):
     from programs import pause_text
     multi=len(layout['sources'])>1
     active=[x for x in items.values() if x['selected']]
@@ -435,7 +442,7 @@ def message(o,d,source,length,changes,batch,notices,sync_text):
     checks=checks.replace(' 背景音を確認してください。','の背景の音が大きめです。聴いて、気になれば直してください。')
     lines.append(checks.removeprefix('# '))
     if needs_check(items):lines.append(needs_check(items))
-    o.custom_tip=custom_notice(o.show_dir,'初回編集')
+    o.custom_tip=custom_notice(o.show_dir,'初回編集') if not o.before else ''
     if o.custom_tip:lines.append(o.custom_tip)
     other=next((x for x in items.values() if x['group']=='雑音' and x['status']=='未選択'),None)
     if other:lines.append('次は「'+other['label']+'を下げて」と頼めます。')
@@ -445,18 +452,25 @@ def message(o,d,source,length,changes,batch,notices,sync_text):
     lines.append(f'今回の案内は {folder}/案内.md です。'+location(source))
     if batch:lines.append('小さい声は見落とすことがあります。試し聴き.mp3で切り口を確認してください。')
     lines.append(SCREEN)
-    return '  \n'.join(lines).replace('  \n試し聴き.mp3 は確認用', '\n\n試し聴き.mp3 は確認用')
+    return '  \n'.join(lines).replace('  \nDaVinci Resolve 21.1', '\n\nDaVinci Resolve 21.1')
 
 SCREEN='画面の言葉は版によって少し違うことがあります。'
 
-def delivery(title,folder):
+def delivery(title,folder,manual=False):
+    if manual:
+        scope='映像と音声の全列' if (folder/'映像のみ.mp4').is_file() else '全員の音声の列'
+        route=[f'メディアプールで正「{title}」（切る前の長さの版）を右クリック→「タイムラインを複製」。複製をダブルクリックして開きます。',
+               f'「_cut」（切る案を置く、音の出ない列）にある音は、そのままでは間として残ります。残す音は同じ人の元の列へ戻します。詰める範囲は{scope}で取り除き、後ろを前に寄せます。']
+    else:
+        route=[f'メディアプールで「{title} プレビュー」を右クリック→「タイムラインを複製」。複製をダブルクリックし、聴いて書き出します。']
     return [
+        'DaVinci Resolve 21.1以降が必要です。',
         '試し聴き.mp3 は確認用です。完成品はResolveで声の仕上げを通して書き出します。',
         f'Resolveのプロジェクトマネージャーで「プロジェクトを読み込み」を選び、番組フォルダ内の「{folder.parent.name}/{folder.name}/{title}.drp」を開きます。',
-        f'メディアプールで「{title} プレビュー」を右クリック→「タイムラインを複製」。複製をダブルクリックし、聴いて書き出します。',
-        f'手で仕上げる場合は正「{title}」（切る前の長さの版）を複製。「_cut」（切る案を置く、音の出ない列）のままでは間が残ります。残す音は真上の同じ人の列へ戻し、詰める範囲は映像を含む全列で取り除き、後ろを前に寄せます。',
+        *route,
         'デリバー（書き出し画面）→左上のレンダー設定「…」→プリセットを読み込み→キットの「template → 書き出しプリセット」にある Podcast_MP3_256k_16LKFS.xml を選択。保存先と名前を決め、レンダーキューに追加→すべてレンダー。',
-        'Resolveの手直しはキットに戻りません。作り直す前に別名で保存してください。',SCREEN
+        'Resolveの手直しはキットに戻りません。作り直す前に別名で保存してください。',
+        *([] if manual else ['手で仕上げたい時は聞いてください。']),SCREEN
     ]
 
 def needs_check(items):
@@ -508,7 +522,7 @@ def updated(o,d,source,length,changes,batch,notes,items,layout):
     if not lines:
         asked=o.cut+o.recut+o.restore
         lines.append('指定済みのため変更なし。'+'、'.join(f'カット{o.public[n-1]}番' for n in asked) if asked else '同じ条件で書き出しました。')
-    lines.append(f"プレビューの長さ {clock_text(length/FPS)}。\nResolveで前の版を開いている場合は、新しい「{layout['title']}.drp」を読み込み直してください。")
+    lines.append(f"プレビューの長さ {clock_text(length/FPS)}。\nResolveで前の版を開いている場合は、新しい「{layout['title']}.drp」を読み込み直してください。\n同じ名前のプロジェクトが残っている場合は、別の名前を付けて読み込んでください。")
     lines.append('一覧　'+str(Path(source.parent.name)/source.name/'一覧.md'))
     answer='\n'.join(lines)
     return answer.replace('正 ','正（切る前の長さの版） ',1) if '正 ' in answer else answer

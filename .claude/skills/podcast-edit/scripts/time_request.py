@@ -40,7 +40,7 @@ def neighbours(segs,point,keep,before=False):
             hits=[(round(x*FPS),round(y*FPS)) for _,x,y in words if l<=round(x*FPS)<round(y*FPS)<=r]
             if not hits and len(words)>1:continue
             pos=(hits[-1][1] if before else hits[0][0]) if hits else (r if before else l)
-            parts.append((abs(point-pos),part[-32:] if before else part[:32]))
+            parts.append((abs(point-pos),review.excerpt(part,[g],32,before)))
     if not parts:return ''
     distance,text=min(parts,key=lambda p:p[0])
     return text if not before or distance<=3*FPS else ''
@@ -127,10 +127,9 @@ def cut_plan(o,d,segs,m,keep,total,mode,a,b):
         for l,r,u,v in parts:
             risk=review.inspect([l/FPS,r/FPS,'本人指定','候補'],segs,m)[2]
             if risk:risks.append('重なりの推定　'+risk)
+            deleted.extend('「'+q+'」' for _,q in review.quotations(segs,l/FPS,r/FPS))
             for g in segs:
                 if g['start']*FPS>=r or g['end']*FPS<=l:continue
-                text=review.quote(g,l/FPS,r/FPS)
-                if text:deleted.append('「'+text+'」')
                 if not g.get('words') and any(g['start']*FPS<t<g['end']*FPS for t in (l,r)):
                     risks.append('語の時刻がなく文字数による推定です')
             partial=partial_words(segs,l,r)
