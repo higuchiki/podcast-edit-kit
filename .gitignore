@@ -1,0 +1,31 @@
+# 番組の指示・収録・成果物は公開しない（ひな形だけを入れる）
+/番組/*
+!/番組/_テンプレート/
+/番組/_テンプレート/*
+!/番組/_テンプレート/設定.json
+!/番組/_テンプレート/指示.md
+/収録/
+/作業/
+
+# 音声・映像・字幕
+*.wav
+*.WAV
+*.mp3
+*.m4a
+*.aif
+*.aiff
+*.flac
+*.mp4
+*.mov
+*.mkv
+*.vtt
+*.srt
+
+# 道具・個人の設定・鍵
+.venv/
+__pycache__/
+.DS_Store
+.claude/settings.local.json
+.env*
+*.pem
+*.key
