@@ -167,7 +167,7 @@ def detect(paths,check_offset=True):
             overlap = any(any(g[max(0,a-4):b+4]) for j,g in enumerate(active) if j != idx)
             events.append([a/100, b/100, kind, paths[idx].name, confidence,
                            "この話者だけ音を下げる候補" if overlap else "聴いて確認", round(hf, 2)])
-    from speech import activity
+    from activity import activity
     return sil, sorted(events), speech, activity(feats)
 
 
@@ -212,9 +212,13 @@ def verify(paths, confirmed):
     return min(lengths)
 
 
-def prepare(paths, d, confirmed, originals, model, cloud=False):
+def prepare(paths, d, confirmed, originals, model, cloud=False, quality=False):
     duration = verify(paths, confirmed)
-    sil, events, speech, (tracks, pauses) = detect(paths,model is None)
+    if quality:
+        import activity as activity_source
+        tracks,_=activity_source.activity([features(p) for p in paths])
+        sil,events,speech,pauses=[],[],{},[]
+    else:sil, events, speech, (tracks, pauses) = detect(paths,model is None)
     mix(paths, d/"全員.wav", True)
     lufs, tp = levels(d/"全員.wav")
     if cloud:ff('-i',d/'全員.wav','-c:a','flac','-sample_fmt','s32',d/'全員.flac')
@@ -222,6 +226,7 @@ def prepare(paths, d, confirmed, originals, model, cloud=False):
     m = {"fps":FPS,"長さ":duration, "LUFS":lufs, "ピーク":tp, "無音":sil, "雑音":events, "発声窓":speech,
          "話者活動":tracks,"発話の間":pauses,"同期":model,"素材":[[p.name,digest(p)] for p in originals]}
     save(d/"測定.json", m)
+    if quality:return
     print(f"{clock_text(duration)} / 全員の平均ミックス {lufs} LUFS / 静かな区間 {len(sil)} / 雑音候補 {len(events)}")
 
 
@@ -338,6 +343,15 @@ def attenuate(path, ranges):
 
 
 def masters(paths, d, keep, c, tracks):
+    if c.get('_raw'):
+        # 原音には切り口のフェードもリミッターも適用しない。
+        raw=[]
+        for i,path in enumerate(paths,1):
+            out=d/f'処理済{i:02d}.wav'
+            ff('-i',path,'-map','0:a:0','-af',f'aresample=48000,aformat=channel_layouts=mono,apad=pad_len={STEP-1},atrim=end_sample={keep[0][1]*STEP}','-c:a','pcm_s24le',out)
+            raw.append(out)
+        mix(raw,d.parent/'前.wav',True)
+        return [stats(x) for x in raw+[d.parent/'前.wav']]
     import mastering
     tmp = d.parent/"測定用"
     tmp.mkdir(exist_ok=True)

@@ -31,9 +31,9 @@ def files(folder):
 
 
 def prep_time(seconds):
-    ratio=seconds/3600
-    return (f'編集準備の目安は約{max(1,round(26*ratio))}〜{max(1,round(35*ratio))}分です。'
-            'M系のMacで60分・3人・録画ありの実測を長さで換算しています。Macによって変わります。')
+    return ('編集準備の目安は重なりの確認で大きく変わります。別録りの例では4分半の素材で全体が約19分半、'
+            '55分の素材では重なりの確認だけで約26〜29分でした。同室ではこの確認はありません。'
+            '録り方やMacによって変わります。')
 
 
 def space(paths,volume,extra=0):

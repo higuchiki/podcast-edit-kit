@@ -1,4 +1,5 @@
 """1回の提示につき1区間だけを受理。字幕・判断条件が変われば再開番号は無効。"""
+import failures,publication
 import csv,secrets,hashlib,submissions
 import assets,programs,storage,review
 from sound import save,read,stop,digest
@@ -56,7 +57,7 @@ def gate(o,entries):
 
 def show(o,state,rows,items):
     if complete(state):
-        print('全区間の結果を受け取りました。書き出せます。')
+        print('全区間の結果を受け取りました。'+('review --failure で失敗の範囲を1件ずつ確認してください。未確認のままでは書き出せません。' if failures.pending(state,items) is not None else '書き出せます。'))
         return
     n=len(state['受付'])
     offset=n*100
@@ -73,6 +74,9 @@ def show(o,state,rows,items):
     if n==0:
         print('冒頭の掛け声より前に準備のやりとりがありますか？ 必ず検討し、該当すれば掛け声を残して「頭」の候補にしてください。')
     elif state['受付'][-1]['備考']:print('前の区間'+state['受付'][-1]['備考'])
+    publication.hints(rows,offset,offset+len(part))
+    print('公開前の確認と録り直しも検討。該当時だけ --notice または --retakes を同じ提出に追加。')
+    failures.hints(rows[max(0,offset-2):offset+102])
     for i,row in enumerate(rows[max(0,offset-2):offset+102],max(0,offset-2)):
         print('対象' if offset<=i<offset+100 else '前後',*row,sep='\t')
 
@@ -113,6 +117,8 @@ def run(o,entries,validate):
         with storage.stage(d,'編集',expected) as stage:write(stage,state,items_before if migrate else previous)
         if not rows:print('対象行は0件です。')
     items=read(jp)
+    if (o.notice or o.retakes) and (not o.submit or o.add or o.failure):stop('知らせ・録り直しは区間の提出時だけ指定してください。')
+    if getattr(o,'failure',False):return failures.check(o,state,items,validate,write)
     if not o.submit and not o.add:
         show(o,state,rows,items)
         return
@@ -164,6 +170,7 @@ def run(o,entries,validate):
         if not o.add and n==0:
             head=any(x['種類']=='頭' for x in batch+items)
             if o.head!=('候補' if head else 'なし'):raise ValueError('冒頭を検討し、頭の候補の有無を指定してください')
+        if o.notice or o.retakes:publication.collect(o,state,part,rows,segs)
     except (ValueError,TypeError,KeyError,IndexError) as exc:
         if not o.add:show(o,state,rows,items)
         hint=str(exc)
@@ -181,4 +188,4 @@ def run(o,entries,validate):
         state['受付番号']=secrets.token_hex(12) if n+1<state['区間数'] else ''
     with storage.stage(d,'編集',expected) as stage:write(stage,state,items+batch)
     if o.add:print('本人指定を追加しました。')
-    else:show(o,state,rows,items)
+    else:show(o,state,rows,items+batch)

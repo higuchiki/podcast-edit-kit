@@ -1,0 +1,443 @@
+{
+  "version": 23,
+  "choices": {
+    "セットアップ": [
+      "セットアップ"
+    ],
+    "音質だけ": [
+      "セットアップ",
+      "共通",
+      "音質"
+    ],
+    "カットだけ": [
+      "セットアップ",
+      "共通",
+      "カット"
+    ],
+    "音質＋カット": [
+      "セットアップ",
+      "共通",
+      "音質",
+      "カット"
+    ]
+  },
+  "files": {
+    ".claude/skills/podcast-edit/SKILL.md": {
+      "group": "カット",
+      "sha256": "564986f9d5aba295b1ee39c3b0aa0f693c6491091cb40a591ee9a9d18e3ece06",
+      "previous": "ee51f2ed4b7b07882926adefa6e410920330d489f5021af101d06382e527b0ec",
+      "legacy": "cf9595f178d1ffada4a57db11bd0522484972086569b801cec6e1535fd68027e"
+    },
+    ".claude/skills/podcast-edit/references/取り込み.md": {
+      "group": "共通",
+      "sha256": "a64f0a3c5a7d55f3858b378bee7a0ccf9f84fbf2a9e1fd5536a481922d795f97",
+      "previous": "865fbd681cd8698173ab5819039050d9b97f97c69eeed3efb43028c1aeeb463e"
+    },
+    ".claude/skills/podcast-edit/references/準備.md": {
+      "group": "共通",
+      "sha256": "535a09415e005699bafe70e5c805de07eb50746e4283a237156778cb19ad7916",
+      "previous": "535a09415e005699bafe70e5c805de07eb50746e4283a237156778cb19ad7916",
+      "legacy": "4ff99a4253a31ec3dfa345578c87eccbd351a3d85411b177a27731d58d3175dc"
+    },
+    ".claude/skills/podcast-edit/scripts/activity.py": {
+      "group": "共通",
+      "sha256": "3976c37aebf3170909181ddb8e13ee19489676a3e6fea606edbd0f046bddca15",
+      "previous": "215020f981d264abdf5bfc37c0170d8e18aa86601d2bcac99bb8481482baa6f3"
+    },
+    ".claude/skills/podcast-edit/scripts/assets.py": {
+      "group": "共通",
+      "sha256": "9cde011871eaa10367c16b9031aa2d887158120202f2d1f5ef564cbe8952ed1c",
+      "previous": "9cde011871eaa10367c16b9031aa2d887158120202f2d1f5ef564cbe8952ed1c",
+      "legacy": "b137a8610e0fae9fe6289f111294bf2e2d0c1749fcfccfa01dadae98ca3af773"
+    },
+    ".claude/skills/podcast-edit/scripts/auphonic.py": {
+      "group": "音質",
+      "sha256": "bfefcf313610a00a7292a51534c5b89633114543589915b78a4db82d58e13b01",
+      "previous": "bfefcf313610a00a7292a51534c5b89633114543589915b78a4db82d58e13b01",
+      "legacy": "bfefcf313610a00a7292a51534c5b89633114543589915b78a4db82d58e13b01"
+    },
+    ".claude/skills/podcast-edit/scripts/choices.py": {
+      "group": "カット",
+      "sha256": "a95a72177a0826b6a6f9330b6b11e48a6d44528105ecef40301f29b9ad7a2f21",
+      "previous": "a95a72177a0826b6a6f9330b6b11e48a6d44528105ecef40301f29b9ad7a2f21",
+      "legacy": "a95a72177a0826b6a6f9330b6b11e48a6d44528105ecef40301f29b9ad7a2f21"
+    },
+    ".claude/skills/podcast-edit/scripts/cut_engine.py": {
+      "group": "カット",
+      "sha256": "3133e4541a5a423655f17474ac84c268f500c0082b7c1700069eceb63fc1693b",
+      "previous": "c9435e1a9b7618bb7051ba4f1aea1fa322580cff35fef5663862292cd96cfaed"
+    },
+    ".claude/skills/podcast-edit/scripts/delivery.py": {
+      "group": "共通",
+      "sha256": "8efdbe28651c0564f193376d9570cb3b7d7aadded4c188eae68a30d3d7dd4282",
+      "previous": "8efdbe28651c0564f193376d9570cb3b7d7aadded4c188eae68a30d3d7dd4282"
+    },
+    ".claude/skills/podcast-edit/scripts/drp.py": {
+      "group": "共通",
+      "sha256": "2bd516cc8906742b97c9aa901209018baf1ea746b5294f176cb44e630ab23302",
+      "previous": "2bd516cc8906742b97c9aa901209018baf1ea746b5294f176cb44e630ab23302",
+      "legacy": "44974b3260c4fe8069e018a223fba990ef2c58f357c0e1c6f0002d677c3db748"
+    },
+    ".claude/skills/podcast-edit/scripts/drp_repair.py": {
+      "group": "カット",
+      "sha256": "c7437d2be487ca402a1c9a20cf43c29097b1447010e4f0a65c7a8d49b1183453",
+      "previous": "c7437d2be487ca402a1c9a20cf43c29097b1447010e4f0a65c7a8d49b1183453",
+      "legacy": "c7437d2be487ca402a1c9a20cf43c29097b1447010e4f0a65c7a8d49b1183453"
+    },
+    ".claude/skills/podcast-edit/scripts/guide.py": {
+      "group": "カット",
+      "sha256": "1d37fefe99b4e4c8c0790b9090ece7825193694d4f42a00f1323aaf0c4b546f9",
+      "previous": "147c4382c89f25337d4de9d9855b8c32bca08a667e3f1df1c65a17b31dbce516",
+      "legacy": "8f67a404e9aed556e1d978f49df4bd28f5b0647baf282351bb98b1f0971b95a1"
+    },
+    ".claude/skills/podcast-edit/scripts/ingest.py": {
+      "group": "共通",
+      "sha256": "a213d0fad604c9ccc9adb5b7cb53e30a12f9886f14c6f964cfb6be870385f683",
+      "previous": "256142eb1da4514f19f14061555131b85e2ffff8ab7f514985eb12f902cbe0c3",
+      "legacy": "256142eb1da4514f19f14061555131b85e2ffff8ab7f514985eb12f902cbe0c3"
+    },
+    ".claude/skills/podcast-edit/scripts/kit.py": {
+      "group": "共通",
+      "sha256": "a1e8c1fc4bfc6b435ab740eca009dac0dab24405836b2c2350f74b51fa5c5732",
+      "previous": "35c6ffcaf4f1ee5e9956382da4c98de25bcab843612f8956afaa25c7af89ec42",
+      "legacy": "6c4d80e1de4c7452dca7f203f348ac78fda18a06654914601982af15595bf091"
+    },
+    ".claude/skills/podcast-edit/scripts/mastering.py": {
+      "group": "音質",
+      "sha256": "713442dd94ca30c905e6f498ae9728c5073bfa4797eb2434647ede6e8e2d41bd",
+      "previous": "713442dd94ca30c905e6f498ae9728c5073bfa4797eb2434647ede6e8e2d41bd",
+      "legacy": "429f0130709264102e953f43a70f84e83830bf5086c23f73c71b3d0cc75b2e6c"
+    },
+    ".claude/skills/podcast-edit/scripts/model_cache.py": {
+      "group": "カット",
+      "sha256": "7dc0491c563eea1237b197341b6d05cfb64d616bfa1c30f0b4e4b8639964a710",
+      "previous": "7dc0491c563eea1237b197341b6d05cfb64d616bfa1c30f0b4e4b8639964a710",
+      "legacy": "7dc0491c563eea1237b197341b6d05cfb64d616bfa1c30f0b4e4b8639964a710"
+    },
+    ".claude/skills/podcast-edit/scripts/neutral.drp": {
+      "group": "カット",
+      "sha256": "93659a34704cc41ef2fe5439c18cfdb4f9f4dff79a9ab9665b8eb7565a31becf",
+      "previous": "93659a34704cc41ef2fe5439c18cfdb4f9f4dff79a9ab9665b8eb7565a31becf"
+    },
+    ".claude/skills/podcast-edit/scripts/overlap.py": {
+      "group": "カット",
+      "sha256": "6ad0eecfc70a42465889128519855b0b24b7667c5c5e489ada22b0ecb1c5e39b",
+      "previous": "6ad0eecfc70a42465889128519855b0b24b7667c5c5e489ada22b0ecb1c5e39b",
+      "legacy": "6ad0eecfc70a42465889128519855b0b24b7667c5c5e489ada22b0ecb1c5e39b"
+    },
+    ".claude/skills/podcast-edit/scripts/programs.py": {
+      "group": "共通",
+      "sha256": "80fff3457d34e5e2653fbb476f6b657f255485df07385019c601a06b445b37d1",
+      "previous": "80fff3457d34e5e2653fbb476f6b657f255485df07385019c601a06b445b37d1",
+      "legacy": "4e8595b2d5b9696634aa1ce3672d207109b5db117538b0417dbf1ca18095fb4d"
+    },
+    ".claude/skills/podcast-edit/scripts/quality.py": {
+      "group": "音質",
+      "sha256": "e12e72bee8ab08f03e1629b53a64ffc9d06236c82dcc3432b7bf8e387ca14637",
+      "previous": "e12e72bee8ab08f03e1629b53a64ffc9d06236c82dcc3432b7bf8e387ca14637"
+    },
+    ".claude/skills/podcast-edit/scripts/reading.py": {
+      "group": "カット",
+      "sha256": "8689501f8f3e29a7cbeea6246b1e2125e995ffcd6aea537c045b3b455d5794c6",
+      "previous": "cd24075b57d4668d5ab958b79099c1dbf1ac08cbb8a213c449b917900171fbb8",
+      "legacy": "f435e6d517adf684c4bc48bade5c9a6fb2b03f41d0086da4797109b8ff6d1eab"
+    },
+    ".claude/skills/podcast-edit/scripts/remote.py": {
+      "group": "音質",
+      "sha256": "90b5b9e87701d44a80d380c05a20a4bbdf992e09362c80be6ea7c347698f4982",
+      "previous": "90b5b9e87701d44a80d380c05a20a4bbdf992e09362c80be6ea7c347698f4982",
+      "legacy": "90b5b9e87701d44a80d380c05a20a4bbdf992e09362c80be6ea7c347698f4982"
+    },
+    ".claude/skills/podcast-edit/scripts/repair.py": {
+      "group": "カット",
+      "sha256": "7071b55b3cf40d6b0bd0934d92b9879af078d2fb20740eafebd641e929d3e2f7",
+      "previous": "7071b55b3cf40d6b0bd0934d92b9879af078d2fb20740eafebd641e929d3e2f7",
+      "legacy": "5905c349c845c12b2699057dac13d63da2c886ac1c8382af3c33ca17df23d668"
+    },
+    ".claude/skills/podcast-edit/scripts/resolve_data.py": {
+      "group": "共通",
+      "sha256": "b7c502cc0d1af573ce1f5d2a22cc6fdf9d9569853187cce6d2951ee3a0edecd3",
+      "previous": "b7c502cc0d1af573ce1f5d2a22cc6fdf9d9569853187cce6d2951ee3a0edecd3",
+      "legacy": "b7c502cc0d1af573ce1f5d2a22cc6fdf9d9569853187cce6d2951ee3a0edecd3"
+    },
+    ".claude/skills/podcast-edit/scripts/resolve_parts.xml": {
+      "group": "共通",
+      "sha256": "bc4fe6e2e1015ae80c580b14296c06ff8997eeadde4cc66f130eb402e8b8daca",
+      "previous": "bc4fe6e2e1015ae80c580b14296c06ff8997eeadde4cc66f130eb402e8b8daca",
+      "legacy": "bc4fe6e2e1015ae80c580b14296c06ff8997eeadde4cc66f130eb402e8b8daca"
+    },
+    ".claude/skills/podcast-edit/scripts/resolve_scan.py": {
+      "group": "共通",
+      "sha256": "ac44052b9f8a730c1192293757463f4d384188e61632f80fc4cfcd554aa2b8af",
+      "previous": "ac44052b9f8a730c1192293757463f4d384188e61632f80fc4cfcd554aa2b8af",
+      "legacy": "ac44052b9f8a730c1192293757463f4d384188e61632f80fc4cfcd554aa2b8af"
+    },
+    ".claude/skills/podcast-edit/scripts/review.py": {
+      "group": "カット",
+      "sha256": "18c0bfd35527da9cfdd2b28a5818f637d6b1c255cd1396f09f78a1f985014045",
+      "previous": "e4df145eb82e5b9839a41d0e547c65d3ecd70db573474c2d5079b62447376351",
+      "legacy": "e4df145eb82e5b9839a41d0e547c65d3ecd70db573474c2d5079b62447376351"
+    },
+    ".claude/skills/podcast-edit/scripts/roundtrip.py": {
+      "group": "カット",
+      "sha256": "a6acb920603be07aeae231b0e15cb9fec7fb4c7782a229b1da5622f950f789ea",
+      "previous": "a6acb920603be07aeae231b0e15cb9fec7fb4c7782a229b1da5622f950f789ea",
+      "legacy": "a6acb920603be07aeae231b0e15cb9fec7fb4c7782a229b1da5622f950f789ea"
+    },
+    ".claude/skills/podcast-edit/scripts/session_core.py": {
+      "group": "共通",
+      "sha256": "251a4474724dd69b6589a7f821bf9cbab73589371b8f1b82e99fa3b7bf3b351c",
+      "previous": "251a4474724dd69b6589a7f821bf9cbab73589371b8f1b82e99fa3b7bf3b351c"
+    },
+    ".claude/skills/podcast-edit/scripts/sound.py": {
+      "group": "共通",
+      "sha256": "16ce94cea472abc35e76c19e32d5377bb7cdc86f80536180d9fe52bdddf54815",
+      "previous": "16ce94cea472abc35e76c19e32d5377bb7cdc86f80536180d9fe52bdddf54815",
+      "legacy": "6107838b9cb06041594fc00c4cbe664fec76407c299b3fd6dfe0401faef6122b"
+    },
+    ".claude/skills/podcast-edit/scripts/speech.py": {
+      "group": "カット",
+      "sha256": "bfbefa69378584c93a87fec7dae559a8a3bebcb45074e29652b41a277789278f",
+      "previous": "bfbefa69378584c93a87fec7dae559a8a3bebcb45074e29652b41a277789278f",
+      "legacy": "26dca7cdc49054936fb631eaa6834a871858fefefe8bf8b0004f0fae48b432e6"
+    },
+    ".claude/skills/podcast-edit/scripts/standard.py": {
+      "group": "カット",
+      "sha256": "f4100e72d46d44e31dd59eafe605f02712c4f9eb98c6ca70976d14ae8464714e",
+      "previous": "f4100e72d46d44e31dd59eafe605f02712c4f9eb98c6ca70976d14ae8464714e",
+      "legacy": "acd2fc63382c8a3f856208a874e7997d6d4478e6aba94fd06dca85af8bd85bc4"
+    },
+    ".claude/skills/podcast-edit/scripts/storage.py": {
+      "group": "共通",
+      "sha256": "a3c282983e393c83bb80386d4b70109546542133bcd704348593b709608b4463",
+      "previous": "a3c282983e393c83bb80386d4b70109546542133bcd704348593b709608b4463",
+      "legacy": "a3c282983e393c83bb80386d4b70109546542133bcd704348593b709608b4463"
+    },
+    ".claude/skills/podcast-edit/scripts/submissions.py": {
+      "group": "カット",
+      "sha256": "0348d2c4d5726e7560572d52bc13c2ebf2dcfc58c423c8a018e58e4a008cf9f9",
+      "previous": "0348d2c4d5726e7560572d52bc13c2ebf2dcfc58c423c8a018e58e4a008cf9f9",
+      "legacy": "0348d2c4d5726e7560572d52bc13c2ebf2dcfc58c423c8a018e58e4a008cf9f9"
+    },
+    ".claude/skills/podcast-edit/scripts/sync.py": {
+      "group": "共通",
+      "sha256": "1999ce1b140cb6c5f160e9daa83fc046819d797fc06bf55a6b9b444c8787d2d3",
+      "previous": "1999ce1b140cb6c5f160e9daa83fc046819d797fc06bf55a6b9b444c8787d2d3",
+      "legacy": "1999ce1b140cb6c5f160e9daa83fc046819d797fc06bf55a6b9b444c8787d2d3"
+    },
+    ".claude/skills/podcast-edit/scripts/time_request.py": {
+      "group": "カット",
+      "sha256": "876a62029d0f18fb970a83889c748cf40f9d9f00e76c2d276f8d24e21215c57f",
+      "previous": "876a62029d0f18fb970a83889c748cf40f9d9f00e76c2d276f8d24e21215c57f",
+      "legacy": "876a62029d0f18fb970a83889c748cf40f9d9f00e76c2d276f8d24e21215c57f"
+    },
+    ".claude/skills/podcast-edit/scripts/timeline.py": {
+      "group": "共通",
+      "sha256": "459717831c97b4c3beeb4468b82301b93553d9f31b4db2c010fd29af832412e5",
+      "previous": "9ef6c161df23ffcb3623dedd3dd2b82f58f53398223a729ad1491afc79c51f6d",
+      "legacy": "2f3fe4906ba5892fd5bb5f98e69716e117d0f3b0f5c52c000b96c16bc1c85ae7"
+    },
+    ".claude/skills/podcast-edit/scripts/wizard.py": {
+      "group": "共通",
+      "sha256": "9e8c267542a9be019167bfc03d92b51d5639d2e712c6bcb601c6495bb7773104",
+      "previous": "9e8c267542a9be019167bfc03d92b51d5639d2e712c6bcb601c6495bb7773104",
+      "legacy": "ad55bf970b29b34e25f6376dcfc1c4f8df265e733690e6ba07e78d4ced6ce28e"
+    },
+    ".claude/skills/podcast-quality/SKILL.md": {
+      "group": "音質",
+      "sha256": "a3057ba2d41b8a76232ae049a24adcee7e40a299544b37d48e4fb96667a02a8f",
+      "previous": "a3057ba2d41b8a76232ae049a24adcee7e40a299544b37d48e4fb96667a02a8f"
+    },
+    ".claude/skills/podcast-setup/SKILL.md": {
+      "group": "セットアップ",
+      "sha256": "ce28dd7ce0ff2fceada8505998b26ce3f396b45656214bca9f05561400515b2f",
+      "previous": "ce28dd7ce0ff2fceada8505998b26ce3f396b45656214bca9f05561400515b2f"
+    },
+    ".claude/skills/podcast-setup/install.py": {
+      "group": "セットアップ",
+      "sha256": "29dff989a2f655e78302c8b1f03cc787308607ca2085a3a40945ba7e183e19ae",
+      "previous": "29dff989a2f655e78302c8b1f03cc787308607ca2085a3a40945ba7e183e19ae"
+    },
+    ".gitignore": {
+      "group": "資料",
+      "sha256": "5f1ccfbfbc5d3ba579016fc73647ba408b71d1bfc5aa85ebecba5958f91ccc62",
+      "previous": "5f1ccfbfbc5d3ba579016fc73647ba408b71d1bfc5aa85ebecba5958f91ccc62",
+      "legacy": "7b726fdf22f1473296401135a59f044369fa1743d6221754131f1d556eab9ec8"
+    },
+    "AGENTS.md": {
+      "group": "共通",
+      "sha256": "f6c9c26c4eb195a41c0d7f4768383cfdab11c3685afa55d0a5d6e1c88319ff5c",
+      "previous": "f6c9c26c4eb195a41c0d7f4768383cfdab11c3685afa55d0a5d6e1c88319ff5c",
+      "legacy": "174601a51a19e1206ee2c96c548e9c1247bbbda72770b9b5897efb6b098a7bf2"
+    },
+    "CLAUDE.md": {
+      "group": "共通",
+      "sha256": "3b5eabd151fce71d24bdd76d932805670b22a30e47775b8d48ad37b66dbf055f",
+      "previous": "3b5eabd151fce71d24bdd76d932805670b22a30e47775b8d48ad37b66dbf055f",
+      "legacy": "3b5eabd151fce71d24bdd76d932805670b22a30e47775b8d48ad37b66dbf055f"
+    },
+    "LICENSE": {
+      "group": "共通",
+      "sha256": "2b8973fd3f241496b3349bddc3d670a7909b63ea33d2df12dbd9be6df4c8912d",
+      "previous": "2b8973fd3f241496b3349bddc3d670a7909b63ea33d2df12dbd9be6df4c8912d",
+      "legacy": "2b8973fd3f241496b3349bddc3d670a7909b63ea33d2df12dbd9be6df4c8912d"
+    },
+    "README.md": {
+      "group": "資料",
+      "sha256": "5e5058e6afe0f884a083ca807c13b2f6a054183b32de9c15fe1d3e245aeff8af",
+      "previous": "f0a2a6138c15f65f14c1562ff7ff31755f01da6fd7d7fb2f104a6f19fc024959",
+      "legacy": "6f809ab3b9178434b3264ebac5e885abaecbec20717d95e1bf3be051f2bc607e"
+    },
+    "docs/index.html": {
+      "group": "資料",
+      "sha256": "d6bca1d5a63f774e0827bf5c859b691bb951ae455bb520d79f820016269c96c0",
+      "previous": "301260476f5bc4a4f0e9ba1bb5acb2a7b6427a062a3515a6189eac92127b8b8f",
+      "legacy": "301260476f5bc4a4f0e9ba1bb5acb2a7b6427a062a3515a6189eac92127b8b8f"
+    },
+    "docs/音声テンプレート単体の使い方.md": {
+      "group": "資料",
+      "sha256": "0ca520c5e20dd855c782751e57e3b3bd997a98f46878c8dd00d01cc89fef3722",
+      "previous": "0ca520c5e20dd855c782751e57e3b3bd997a98f46878c8dd00d01cc89fef3722"
+    },
+    "scripts/auphonic_multitrack.py": {
+      "group": "資料",
+      "sha256": "24adda383354f4b60172e639414fec437240832ff6cebe0af1cb90f447538a1b",
+      "previous": "24adda383354f4b60172e639414fec437240832ff6cebe0af1cb90f447538a1b"
+    },
+    "scripts/measure_loudness.py": {
+      "group": "資料",
+      "sha256": "7f397eca4b565bb749c4788ad98f3be320c5e6709595eee48764aec9a6d32f65",
+      "previous": "7f397eca4b565bb749c4788ad98f3be320c5e6709595eee48764aec9a6d32f65"
+    },
+    "scripts/resolve_render.py": {
+      "group": "資料",
+      "sha256": "f2ab7d8f43d46b8ca44818e0852482cda2096d10c6b84c0649bcc67a0bd5d329",
+      "previous": "f2ab7d8f43d46b8ca44818e0852482cda2096d10c6b84c0649bcc67a0bd5d329"
+    },
+    "template/LICENSE": {
+      "group": "音質",
+      "sha256": "2b8973fd3f241496b3349bddc3d670a7909b63ea33d2df12dbd9be6df4c8912d",
+      "previous": "2b8973fd3f241496b3349bddc3d670a7909b63ea33d2df12dbd9be6df4c8912d",
+      "legacy": "2b8973fd3f241496b3349bddc3d670a7909b63ea33d2df12dbd9be6df4c8912d"
+    },
+    "template/Podcast音声テンプレート_2人.drp": {
+      "group": "音質",
+      "sha256": "25e17e35f47d94b3ef2b06826931c6bbe392496669faf44a2a38f9a1e9397c5b",
+      "previous": "25e17e35f47d94b3ef2b06826931c6bbe392496669faf44a2a38f9a1e9397c5b",
+      "legacy": "25e17e35f47d94b3ef2b06826931c6bbe392496669faf44a2a38f9a1e9397c5b"
+    },
+    "template/docs/settings.md": {
+      "group": "音質",
+      "sha256": "b4d0ec17e8d22a681904af565d3c504246aad98aa1766fa120b03fd5a8220aa1",
+      "previous": "b4d0ec17e8d22a681904af565d3c504246aad98aa1766fa120b03fd5a8220aa1",
+      "legacy": "b4d0ec17e8d22a681904af565d3c504246aad98aa1766fa120b03fd5a8220aa1"
+    },
+    "template/書き出しプリセット/Podcast_MP3_256k_16LKFS.xml": {
+      "group": "音質",
+      "sha256": "283d81d4c9b12959581907c69add7f6acddfd93bbf10f2eed7a5067f51b99d7a",
+      "previous": "283d81d4c9b12959581907c69add7f6acddfd93bbf10f2eed7a5067f51b99d7a",
+      "legacy": "283d81d4c9b12959581907c69add7f6acddfd93bbf10f2eed7a5067f51b99d7a"
+    },
+    "template/設定画面/Bus_Limiter.png": {
+      "group": "資料",
+      "sha256": "4c4d67361335a3934fe4d3b5c506b654d4ef003f70a6b17848a7cfb5627f82a9",
+      "previous": "4c4d67361335a3934fe4d3b5c506b654d4ef003f70a6b17848a7cfb5627f82a9"
+    },
+    "template/設定画面/Bus_VocalChannel.png": {
+      "group": "資料",
+      "sha256": "aebb6ce873db8e6606644e159ce55b6ea4b2d0c6442c2e2d5c482387b2a41964",
+      "previous": "aebb6ce873db8e6606644e159ce55b6ea4b2d0c6442c2e2d5c482387b2a41964"
+    },
+    "template/設定画面/ミキサー.png": {
+      "group": "資料",
+      "sha256": "9315c1e8b7b385bb16e9b10eeb1dbccd91f71c05d4331b7bece4f2f08501143c",
+      "previous": "9315c1e8b7b385bb16e9b10eeb1dbccd91f71c05d4331b7bece4f2f08501143c"
+    },
+    "template/設定画面/別ライブラリ読み込み確認.png": {
+      "group": "資料",
+      "sha256": "180835f59529ee42d5c7c0a1829db7ec98dbae6a9546244134e541329558eb38",
+      "previous": "180835f59529ee42d5c7c0a1829db7ec98dbae6a9546244134e541329558eb38"
+    },
+    "template/設定画面/書き出し設定.png": {
+      "group": "資料",
+      "sha256": "126518fcd875df479d0aa0f2e7206e4a7e3e2315a75c72aa782d67a08ef28fa8",
+      "previous": "126518fcd875df479d0aa0f2e7206e4a7e3e2315a75c72aa782d67a08ef28fa8"
+    },
+    "template/設定画面/話者1_DeEsser.png": {
+      "group": "資料",
+      "sha256": "fea1633a8b033c54bdad3ad44ba945c252d03b08cf566e9bdd345f84100f4678",
+      "previous": "fea1633a8b033c54bdad3ad44ba945c252d03b08cf566e9bdd345f84100f4678"
+    },
+    "template/設定画面/話者1_Dynamics.png": {
+      "group": "資料",
+      "sha256": "f274dea9c4213b18729f4fa6c434b91b13f5261c592316a8aec750bdb1fd4360",
+      "previous": "f274dea9c4213b18729f4fa6c434b91b13f5261c592316a8aec750bdb1fd4360"
+    },
+    "template/設定画面/話者1_EQ.png": {
+      "group": "資料",
+      "sha256": "db37dc81219d5722a744ffcb0ed61efaf55003806398e35208426c67d432a8ad",
+      "previous": "db37dc81219d5722a744ffcb0ed61efaf55003806398e35208426c67d432a8ad"
+    },
+    "template/設定画面/話者1_Pan.png": {
+      "group": "資料",
+      "sha256": "fe7430d6833bd586fd6d5c9773a219541cc47788418d10dde48a3bdfe3f80eef",
+      "previous": "fe7430d6833bd586fd6d5c9773a219541cc47788418d10dde48a3bdfe3f80eef"
+    },
+    "はじめに.md": {
+      "group": "共通",
+      "sha256": "a0224c770ceec965d30a765d1bb09afc1345795ef9d899dfdfe7dd173bec005d",
+      "previous": "da8353612f83db3dda170b1bc97f32064da3323b8823c9009e0ef19391ee820c",
+      "legacy": "ea78a497349f6b197a9b29ff1ca62e49089bda7ab9338d8b757706881684b86d"
+    },
+    "カスタマイズ.md": {
+      "group": "カット",
+      "sha256": "5ad971a83f8f71e30fab175567469225f28810a2dc086b303d56c3ee3a5a3de1",
+      "previous": "5ad971a83f8f71e30fab175567469225f28810a2dc086b303d56c3ee3a5a3de1",
+      "legacy": "5ad971a83f8f71e30fab175567469225f28810a2dc086b303d56c3ee3a5a3de1"
+    },
+    "セットアップ.md": {
+      "group": "共通",
+      "sha256": "d3007a8febde57be34a140b15dbb07e452cc4230a39bbe88420258c2907d5fc2",
+      "previous": "d3007a8febde57be34a140b15dbb07e452cc4230a39bbe88420258c2907d5fc2",
+      "legacy": "9eeee0dd079f5b4ff11c11669923f5b0fb94bd49185132db0ec1203cea5ea45a"
+    },
+    "共通/判断基準.md": {
+      "group": "カット",
+      "sha256": "6d7713d9cc38466963ed442ee66685bcac1ad0c8986d74d23ac3abf8851891e8",
+      "previous": "250009f0cf065fbbbe0b18f058d555088320aab9231d52bd990df534cd10bc7f",
+      "legacy": "b77f989dc6c295fc9dd17f70a1687d0b21e4fef9aefbe52b9852a1f846c081dc"
+    },
+    "共通/利用.json": {
+      "group": "共通",
+      "sha256": "4a8cc4b4ed600f1b769cc8d8b5f061c078693ab57e0282d777a5e2c3eca619fc",
+      "previous": "4a8cc4b4ed600f1b769cc8d8b5f061c078693ab57e0282d777a5e2c3eca619fc"
+    },
+    "共通/設定.json": {
+      "group": "共通",
+      "sha256": "214e36580cccea5189f1761f739150d83749dd706c78400337cccb024ce431f8",
+      "previous": "214e36580cccea5189f1761f739150d83749dd706c78400337cccb024ce431f8",
+      "legacy": "214e36580cccea5189f1761f739150d83749dd706c78400337cccb024ce431f8"
+    },
+    "番組/_テンプレート/指示.md": {
+      "group": "共通",
+      "sha256": "2e4ac281d331543dd02d1ba141ed7cd620dfae7b28b03633dd2108f3af1375f5",
+      "previous": "2e4ac281d331543dd02d1ba141ed7cd620dfae7b28b03633dd2108f3af1375f5",
+      "legacy": "2e4ac281d331543dd02d1ba141ed7cd620dfae7b28b03633dd2108f3af1375f5"
+    },
+    "番組/_テンプレート/設定.json": {
+      "group": "共通",
+      "sha256": "8362fc5f0b1afb66542aa4601f610b06514f4349996654f1f4f932cb2df6591a",
+      "previous": "8362fc5f0b1afb66542aa4601f610b06514f4349996654f1f4f932cb2df6591a",
+      "legacy": "8362fc5f0b1afb66542aa4601f610b06514f4349996654f1f4f932cb2df6591a"
+    },
+    ".claude/skills/podcast-edit/scripts/failures.py": {
+      "group": "カット",
+      "sha256": "7893c5b855d8be64e60efcbab63155f4aa0ac65687330d25b1604b060688b90e",
+      "previous": "a81404c4daf6144b7790638d38b539b664e7a1a32d55ee9e11027ea848d2ce5a"
+    },
+    ".claude/skills/podcast-edit/scripts/publication.py": {
+      "group": "カット",
+      "sha256": "9a8137fe0e8ec77bfb800f78b7e1a170c23b1b903843033627805f4733917f5d"
+    }
+  }
+}

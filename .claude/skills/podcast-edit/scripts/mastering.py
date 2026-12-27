@@ -1,7 +1,7 @@
 """話者ごとの緩い減音と、全トラック共通のピーク制御。"""
 from array import array
 import math
-import sound,speech
+import sound, activity as speech
 
 def envelope(track,keep,file):
     # 300Hzなら1フレームがちょうど5点。発声前200ms・後300msは等倍。

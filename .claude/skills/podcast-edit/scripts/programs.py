@@ -183,12 +183,20 @@ def external(path):
     return p
 
 
+QUALITY,CUT,BOTH=MODES=('音質だけ','カットだけ','音質＋カット')
+
+def mode(info):
+    v=info.get('用途',BOTH)
+    if v not in MODES:stop('用途は音質だけ、カットだけ、音質＋カットから選んでください。')
+    return v
+
 def profile(show):
     p=safe(show/'利用.json')
     if not p.exists():return {}
     data=read(p)
     if type(data.get('Auphonic'))!=bool:
         stop('番組の利用.json を確認してください。')
+    if mode(data)==CUT:data['Auphonic']=False
     return data
 
 
@@ -263,9 +271,16 @@ def bind(o):
     o.work=checked(o.episode/'作業')
     if o.work.exists() and (not o.work.is_dir() or any(p.is_symlink() for p in o.work.rglob('*'))):
         stop('この回の作業先を確認してください。リンクは使えません。')
-    if o.work.exists():
+    # 回の開始時の用途を固定する。旧版の了解記録は両方を使用した回。
+    if o.work.exists() and any(o.work.iterdir()):
+        snapshot=o.work/'用途.json'
+        if snapshot.is_file():
+            saved=read(snapshot)
+            if saved.get('回')!=normalized(str(location(o.episode))) or type(saved.get('Auphonic'))!=bool:stop('回の用途記録を確認してください。')
+            o.profile=dict(o.profile,用途=mode(saved),Auphonic=saved['Auphonic'] and mode(saved)!=CUT)
+        else:o.profile=dict(o.profile,用途=BOTH,Auphonic=o.profile.get('音質希望',o.profile.get('Auphonic',False)))
         marker=o.work/'出演者の了解.json'
-        try:owned=marker.is_file() and approved(o)
+        try:owned=approved(o)
         except ValueError:owned=False
         if not owned:
             stop('同名の「作業」がこの回のキットの物と確認できません。上書きせず停止します。')
@@ -278,7 +293,11 @@ def bind(o):
     o.overrides=read(saved) if saved.exists() else {}
     if getattr(o,'clear_once',False):o.overrides={}
     o.config=settings(o.show_dir,getattr(o,'once',None),o.cmd=='settings',o.overrides)
-    if o.cmd=='settings' and profile(o.show_dir).get('Auphonic'):
+    if o.profile.get('Auphonic'):o.config.setdefault(DENOISE,'dynamic')
+    if o.cmd=='settings':
+        print('この回の用途　'+mode(o.profile))
+        if mode(o.profile)==CUT:print('音質の設定値はこの回では無効です。外部送信・ノイズ軽減・話者音量揃え・音圧調整は使いません。')
+    if o.cmd=='settings' and mode(o.profile)!=CUT and (o.profile.get('Auphonic') or (o.work/'この回はMac内.json').exists()):
         print('音声処理　'+('Auphonic' if o.profile['Auphonic'] else 'この回はMac内'))
     if o.cmd=='settings' and (o.work/'選択.json').exists():
         note=pending(o)
@@ -290,6 +309,7 @@ def show_settings(o):
         if o.audio:stop('番組名か収録場所のどちらか一方を指定してください。')
         name_ok(o.show)
         settings(safe(SHOWS/o.show),o.once,True)
+        print('番組の用途　'+mode(profile(SHOWS/o.show)))
     else:bind(o)
 
 
@@ -321,14 +341,22 @@ def consent_record(o):
     return {'回':normalized(str(location(o.episode))), '出演者全員の了解':'了解済み'}
 
 
+def remember(o):
+    if not o.work.exists() or not any(o.work.iterdir()):
+        o.work.mkdir(exist_ok=True)
+        if '用途' not in o.profile:return
+        with (o.work/'用途.json').open('x',encoding='utf8') as f:
+            json.dump(dict(回=normalized(str(location(o.episode))),用途=mode(o.profile),Auphonic=bool(o.profile.get('Auphonic'))),f,ensure_ascii=False)
+
 def approved(o):
+    if mode(o.profile)==QUALITY:return (o.work/'用途.json').is_file()
     path=o.work/'出演者の了解.json'
     return path.is_file() and read(path)==consent_record(o)
 
 
 def consent(o):
     if o.answer!='了解済み':stop('この回について本人から「了解済み」と返事があるまで進めません。')
-    if not o.work.exists():o.work.mkdir()
+    remember(o)
     if not approved(o):
         path=o.work/'出演者の了解.json'
         if path.exists():stop('別の回の了解記録か内容の異なる記録があります。上書きしません。')

@@ -1,14 +1,10 @@
 """保存した採否を変えずに、正とプレビューに共通の切る案を作る。"""
-import re,math
+import re,math,failures
 import sound
 from sound import FPS,STEP,stop,read
 
 
-def title(folder):
-    name=folder.name
-    m=re.search(r'(?:第\s*|[#＃]|\bEP\s*)(\d+)(?:\s*回)?',name,re.I) or re.match(r'^(\d+)(?:回|[ ._-]|$)',name)
-    return m[1] if m else name
-
+from timeline import project_title as title
 
 def silence(files,c):
     args=[v for f in files for v in ('-i',f)]
@@ -57,7 +53,7 @@ def ends_problem(row,dur,segs,c,meta):
 
 
 # 候補のままでも試聴に反映する種類。本人指定と確定済みの「切る」は別扱い。
-PREVIEW_KINDS={'無音','言い直し','口頭の指示','中断','頭','終わり','尻'}
+PREVIEW_KINDS={'無音','頭','終わり','尻'}
 
 
 def reflect(o,state,rows,segs,c,dur):
@@ -72,20 +68,25 @@ def reflect(o,state,rows,segs,c,dur):
         elif meta.get('approved_by') in ('audio_judge_keep','boundary_guard'):reason='機械が取り下げた'
         elif r[2]=='無音' and o.pauses[key[:2]]+1e-6<c['無音_切る秒']:reason='指定した長さ未満'
         elif r[2]=='フィラー' and not c['フィラーを候補に出す']:reason='種類がオフ'
+        elif r[2] in failures.KINDS:reason=getattr(o,'failure_hold',{}).get(id(r),'失敗範囲の確認なし')
         elif key in o.quiet or key in o.protected or o.warnings.get(key):reason='声や音を保護'
         elif '雑音候補と重なるため保留' in r[4] or (r[2]=='無音' and '要確認' in r[4]):reason='音を保護'
         elif r[2] in ('頭','尻','終わり') and any(r[0]<b and a<r[1] for a,b in getattr(o,'keep_lines',[])):reason='必ず残す発言と重なる'
         elif r[2] in ('頭','尻','終わり'):reason=ends_problem(r,dur,segs,c,dict(meta,保護区間=o.regions))
         if reason:held[n]=reason
-    protected=list(held)
+    # 未確認の失敗で従来の無音・端の処理を変えない。失敗どうしの重複は保留。
+    protected=[n for n in held if rows[n-1][2] not in failures.KINDS or rows[n-1][3]=="戻した"]
     for n,r in enumerate(rows,1):
         if n in state['採用']:continue
         if tuple(r[:3]) in getattr(o,'empty',set()):continue
+        if r[2] in failures.KINDS and n not in held and any(r[0]<other[1] and other[0]<r[1] and other[2] in failures.KINDS and other is not r for other in rows):
+            held[n]='別の失敗範囲と重なる'
         if n not in held and any(r[0]<rows[j-1][1] and rows[j-1][0]<r[1] for j in protected):
             held[n]='保護・復元した部分と重なる'
         if n in held:
             if r[3]!='戻した':r[3]='候補'
             r[4]+= '（'+held[n]+'）'
+        elif r[2] in failures.KINDS:r[3]='切る'
         elif r[2] in PREVIEW_KINDS and id(r) not in o.targets:r[3]='切る'
     state['反映']=[n for n,r in enumerate(rows,1) if r[3]=='切る']
     state['保留']={str(n):why for n,why in held.items()}

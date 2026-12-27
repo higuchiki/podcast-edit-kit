@@ -36,7 +36,7 @@ def fresh(x):
     return a
 
 def model(x):return zlib.decompress(fields(x)['FLStudioModelBA'][4:])
-base=read(next((Path(__file__).resolve().parents[4]/'template').glob('*.drp')))
+base=read(next((Path(__file__).resolve().parents[4]/'template').glob('*.drp'),Path(__file__).with_name('neutral.drp')))
 seq0=next(xml(base[mp]).iter('Sm2Sequence'))
 ref=model(seq0)
 parts=ET.parse(Path(__file__).with_name('resolve_parts.xml')).getroot()
@@ -72,6 +72,14 @@ def mix(labels,cols):
     bus=[t for t in recs if t[0]==7]
     for i,name in enumerate(labels):
         if cols[i] is not None:bus.extend(rd.retag(t,i) for t in recs if t[0]==0 and t[1]==cols[i])
+    if all(col is None for col in cols):
+        # 無処理列と同じEQ・ダイナミクスに戻し、バスの配線と名前は保持。
+        defaults={k:v for (_,k,n,_),v in zip(rr,neutral) if n==2}
+        table=rd.channel_tables(b)[3]
+        for pos,key,n,_ in rd._parse_records(b,table['record_start'])[0]:
+            if key in defaults and (key in (5,0x1d,0x334,0x335) or 0xde<=key<=0x121):
+                struct.pack_into('<i',b,pos+12,defaults[key])
+        bus=[]
     return rd.replace_presets(bytes(b),bus)
 def spans(tr):
     pos=0
@@ -129,8 +137,9 @@ def asset(p,file,folder):
     setv(bt,'Clip',rd.pack_blob(_pbpack(paths+[(15,0,2),(16,0,100),(18,0,flags)])))
     return x,frames
 
-def plans(d,title,count,config,kinds):
+def plans(d,title,count,config,kinds,single=False):
     for full,name in ((True,title),(False,title+' プレビュー')):
+        if single and not full:return
         t=sound.read(d/(name+'.otio'))['tracks']
         if t['children'][0]['kind']!='Video':t['children'].insert(0,dict(name='',enabled=True,children=[]))
         voice=-1
@@ -248,8 +257,12 @@ def verify(data,plan,d,m):
         table=rd.channel_tables(b)
         names=table[0]['names']
         assert names==[t['name'] for t in expected['children'][1:]]
-        assert table[3]['items']==rd.channel_tables(ref)[3]['items']
-        assert [v for v in rd.current_recs(b) if v[0]==7]==[v for v in rd.current_recs(ref) if v[0]==7]
+        if all(tr['col'] is None for tr in expected['children'][1:]):
+            assert not rd.current_recs(b)
+            assert all(table[3]['items'][k]==[0] for k in (0x1d,0x101,0x10c) if k in table[3]['items'])
+        else:
+            assert table[3]['items']==rd.channel_tables(ref)[3]['items']
+            assert [v for v in rd.current_recs(b) if v[0]==7]==[v for v in rd.current_recs(ref) if v[0]==7]
         assert rd.parse_context(b)==rd.parse_context(ref)
         vals=records(b)[0]
         template_records=records(ref)[0]
@@ -297,14 +310,17 @@ def archive(data):
         for name in [pj,mp]+[n for n in data if n not in (pj,mp,'Gallery.xml')]+['Gallery.xml']:z.writestr(name,data[name])
     return buf.getvalue()
 
-def export(d,work,title,count,config,kinds,moves=None):
+def export(d,work,title,count,config,kinds,moves=None,*,single=False,raw=False):
     try:
         if not __debug__:raise ValueError('検算には通常モードが必要です')
         if not 1<=count<=6:raise ValueError('話者は1〜6人です')
-        plan=list(plans(d,title,count,config,kinds))
+        plan=list(plans(d,title,count,config,kinds,single))
         if moves:
             import overlap
             plan.append((title+' かぶりほどき',overlap.layout(plan[0][1],sound.read(d/'配置.json'),moves)))
+        if raw:
+            for _,layout in plan:
+                for tr in layout['children'][1:]:tr['col']=None
         data=build(plan,d,work)
         path=d/(title+'.drp')
         with path.open('xb') as f:f.write(archive(data))

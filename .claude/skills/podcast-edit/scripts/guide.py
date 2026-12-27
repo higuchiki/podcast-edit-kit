@@ -193,10 +193,12 @@ def overview(items):
     rows=[x for x in items.values() if x['group']!='雑音']
     noise=[x for x in items.values() if x['group']=='雑音']
     done=sum(map(cut,rows))
-    detail=counts(rows)
+    detail=counts([x for x in rows if cut(x)])
+    held=counts([x for x in rows if not cut(x)])
     sounds=counts(noise,'kind')
-    return (f'カットは全部で{len(rows)}件（切った{done}件・候補（切っていない）{len(rows)-done}件）。'
-            +('内訳は'+detail+'。' if detail else '')
+    return (f'カットは全部で{len(rows)}件。切った{done}件'
+            +('（'+detail+'）' if detail else '')
+            +f'。候補（切っていない）{len(rows)-done}件'+('（'+held+'）' if held else '')+'。'
             +f'雑音は{len(noise)}件'+('（'+sounds+'）' if sounds else '')+'。')
 
 
@@ -229,13 +231,24 @@ def save_lists(d,overlap_list=None,details=()):
 
 def status(o):
     d=o.work
+    import programs
+    mode=programs.mode(o.profile)
     if not (d/'選択.json').is_file():stop('この収録の書き出し結果がありません。')
+    if o.kind in ('公開','知らせ','録り直し'):
+        import publication
+        saved=read(d/'編集履歴.json')[-1]
+        print(publication.report(saved.get('区切り.json',{}),saved['選択'],read(d/'文字起こし.json')))
+        return
     if getattr(o,'free_version',False):
         title=read(d/'配置.json')['title']
         print(f'開けるかは未確認。Resolve 21.1以降で、まず{title}.drpを読み込んで試す')
         return
     if o.delivery or o.manual_delivery:
-        print('\n\n'.join(delivery(read(d/'配置.json')['title'],d,o.manual_delivery)))
+        steps=delivery(read(d/'配置.json')['title'],d,o.manual_delivery)
+        if mode==programs.CUT:
+            steps[1]='声とマスターの効果はありません。試し聴きは平均ミックスです。'
+            steps[-(3 if o.manual_delivery else 4)]='デリバーで音量の正規化をオフにして書き出します。同梱の音量調整プリセットは使いません。'
+        print('\n\n'.join(steps))
         return
     if o.repair is not None or o.kind in ('repair','補修'):
         if not (d/'補修.json').exists():stop('補修を確認するには書き出し直してください。')
@@ -404,6 +417,13 @@ def concise_changes(changes,items,old,excluded,bulk=None,old_keep=()):
 def message(o,d,source,length,changes,batch,notices,sync_text,must):
     items=catalog(d)
     layout=read(d/'配置.json')
+    if getattr(o,'overlap_pending',False):
+        text=f'未完了。「{o.episode.name}」は次に kit.py overlap 収録場所 で重なりを確認し、全問の後に再度書き出してください。'
+        return text,text
+    previous=source/'案内.md'
+    if o.before and previous.exists() and previous.read_text().startswith('未完了。'):
+        result=summary(o,d,source,length,batch,notices,sync_text,items,layout,must)
+        return result,result
     if o.before:
         if getattr(o,'overlap_note',None) and not changes and len(o.history)==1 and (source/'案内.md').is_file():
             if o.overlap_note not in (source/'案内.md').read_text():
@@ -411,6 +431,12 @@ def message(o,d,source,length,changes,batch,notices,sync_text,must):
                 return result,result
         reply=updated(o,d,source,length,changes,batch,notices,items,layout)
         current=summary(o,d,source,length,None,must,sync_text,items,layout,must)
+        if getattr(o,'resolve_notice',None) or getattr(o,'use_take',None):
+            edges=[n for n in notices if '録画' in n and '録音' in n]
+            reply='\n'.join([o.publish_text,*edges,reply[reply.rfind('プレビューの長さ '):]])
+        elif getattr(o,'publish_text',None):
+            import publication
+            reply+='\n'+publication.DISCLAIMER
         return reply,reply+'\n\n## 今の全体の案内\n\n'+current
     result=summary(o,d,source,length,batch,notices,sync_text,items,layout,must)
     return result,result
@@ -421,6 +447,17 @@ def summary(o,d,source,length,batch,notices,sync_text,items,layout,must):
     active=[x for x in items.values() if x['selected']]
     lines=[f'「{o.episode.name}」編集の準備ができました。プレビュー（間を詰めた確認用）の長さは'+clock_text(length/FPS)+'です。',
            '正は切る前の長さで手仕上げする版、プレビューは間を詰めた版です。']
+    if getattr(o,'confirmed',[]):
+        lines.append('\n## 自動で切った失敗（正の時刻）')
+        segs=read(source/'文字起こし.json')
+        for n,r in o.confirmed:
+            a,b=[round(t*FPS) for t in r[:2]]
+            quotes=' ／ '.join(f'{who}「{word}」' for who,word in review.quotations(segs,a/FPS,b/FPS))
+            lines.append(f'カット{n}番　{span(a,b)}　{r[2]}　{quotes}　「カット{n}番を戻して」で復元できます。'+(' 字幕に出ない音あり。聴いて確かめる。' if id(r) in o.sound_checks else ''))
+    if getattr(o,'publish_text',None):lines.append('\n'+o.publish_text)
+    if getattr(o,'editor',[]):
+        lines.append('\n## 編集する人が決める所（プレビューに残しています）')
+        lines.extend(f'カット{n}番　{span(round(r[0]*FPS),round(r[1]*FPS))}　{r[2]}' for n,r in o.editor)
     if must:lines.extend(['\n## 必ず残すもの\n',*must])
     lines.append('\n## 聴いて決める所\n')
     risks=needs_check(items)
@@ -445,10 +482,17 @@ def summary(o,d,source,length,batch,notices,sync_text,items,layout,must):
         f'Resolve 21.1以降のプロジェクトマネージャーで「プロジェクトを読み込み」を選び、「{folder}/{title}.drp」を開きます。',
         f'すぐ聴くには「{title} プレビュー」、手で仕上げるには「{title}」を開きます。',
         '試し聴き.mp3 は確認用です。完成品はResolveで声の仕上げを通します。「書き出し方を教えて」と頼んでください。'])
-    o.custom_tip=custom_notice(o.show_dir,'初回編集') if not o.before else ''
+    if getattr(o,'profile',{}).get('用途')=='カットだけ':
+        lines[-1]='声とマスターは効果なしです。補修用は同期後の原音と同じです。雑音は指定した所だけ下げます。書き出し時は音量の正規化をオフにしてください。'
+    o.custom_tip=custom_notice(o.show_dir,'初回編集') if not o.before or ((source/'案内.md').is_file() and (source/'案内.md').read_text().startswith('未完了。')) else ''
     if o.custom_tip:lines.append(o.custom_tip)
     parts=breakdown(active,layout['frames'])
-    lines.extend(['\n## プレビューの集計\n',overview(items)+f' 重なりを除く短縮は合計{sum(p[2] for p in parts)/100:.2f}秒です。'])
+    count=overview(items)
+    short=sum(p[2] for p in parts)/100
+    if getattr(o,'publish_cuts',None):
+        short=(layout['frames']-length)/FPS
+        count=f'知らせ・録り直しの指定で切った範囲は{len(o.publish_cuts)}件です。'
+    lines.extend(['\n## プレビューの集計\n',count+f' 重なりを除く短縮は合計{short:.2f}秒です。'])
     if multi or getattr(o,'zoom',None):lines.append(sync_text.splitlines()[0].split('全員.wav')[0].replace('同期済みの素材を使いました。','頭を合わせた素材を使いました。'))
     fixes=repair.describe(d,short=True)
     if fixes:lines.append(fixes[0])
@@ -459,22 +503,7 @@ def summary(o,d,source,length,batch,notices,sync_text,items,layout,must):
 
 SCREEN='画面の言葉は版によって少し違うことがあります。'
 
-def delivery(title,folder,manual=False):
-    if manual:
-        scope='映像と音声の全列' if (folder/'映像のみ.mp4').is_file() else '全員の音声の列'
-        route=[f'メディアプールで正「{title}」（切る前の長さの版）を右クリック→「タイムラインを複製」。複製をダブルクリックして開きます。',
-               f'「_cut」（切る案を置く、音の出ない列）にある音は、そのままでは間として残ります。残す音は同じ人の元の列へ戻します。詰める範囲は{scope}で取り除き、後ろを前に寄せます。']
-    else:
-        route=[f'メディアプールで「{title} プレビュー」を右クリック→「タイムラインを複製」。複製をダブルクリックし、聴いて書き出します。']
-    return [
-        'DaVinci Resolve 21.1以降が必要です。',
-        '試し聴き.mp3 は確認用です。完成品はResolveで声の仕上げを通して書き出します。',
-        f'Resolveのプロジェクトマネージャーで「プロジェクトを読み込み」を選び、番組フォルダ内の「{folder.parent.name}/{folder.name}/{title}.drp」を開きます。',
-        *route,
-        'デリバー（書き出し画面）→左上のレンダー設定「…」→プリセットを読み込み→キットの「template → 書き出しプリセット」にある Podcast_MP3_256k_16LKFS.xml を選択。保存先と名前を決め、レンダーキューに追加→すべてレンダー。',
-        'Resolveの手直しはキットに戻りません。作り直す前に別名で保存してください。',
-        *([] if manual else ['手で仕上げたい時は聞いてください。']),SCREEN
-    ]
+from delivery import delivery
 
 def needs_check(items):
     entries=[]
@@ -543,7 +572,6 @@ def updated(o,d,source,length,changes,batch,notes,items,layout):
             continue
         if note and note in previous and (note==getattr(o,'overlap_note',None) or (note.startswith('必ず残す「') and (changes or o.cmd=='undo' or o.restore or o.cut or o.recut) and not getattr(o,'reread',False))):continue
         if note.startswith('今回だけの設定') and not (getattr(o,'once',None) or getattr(o,'clear_once',False)):continue
-        if '録音が' in note and not any(note.startswith(f'カット{o.public[n-1]}番') for n in o.cut+o.restore+o.recut):continue
         if note:lines.append(note)
     if changes:
         old_risks=set(needs_check(old_items).splitlines())

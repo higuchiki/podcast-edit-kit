@@ -3,31 +3,7 @@ from pathlib import Path
 import math, re, difflib, itertools
 import sound
 
-def activity(feats):
-    result=[]
-    for db,z in feats:
-        ref=sorted(db)[int(.95*len(db))]
-        threshold=max(sound.floor(db)+8,ref-15)
-        flags=[x>threshold and h<.32 for x,h in zip(db,z)]
-        active=[sum(flags[i:i+10])>=4 for i in range(0,len(flags),10)]
-        result.append(dict(reference=ref,threshold=threshold,runs=list(sound.spans(active))))
-    gaps=list(sound.spans(not any(x) for x in zip(*(mask(r,len(feats[0][0])) for r in result))))
-    return result,[[a/10,b/10] for a,b in gaps if b-a>=10]
-
-def mask(track,size):
-    flags=[False]*math.ceil(size/10)
-    for a,b in track['runs']:
-        flags[a:b]=[True]*(b-a)
-    return flags
-
-def padded(track,seconds):
-    out=[]
-    for a,b in track['runs']:
-        i,j=max(0,a*6-12),min(int(seconds*sound.FPS+1e-6),b*6+18)
-        if j<=i:continue
-        if out and i<=out[-1][1]:out[-1][1]=j
-        else:out.append([i,j])
-    return out
+from activity import activity, mask, padded
 
 def pack(path,track,seconds,folder,n):
     keep=padded(track,seconds)

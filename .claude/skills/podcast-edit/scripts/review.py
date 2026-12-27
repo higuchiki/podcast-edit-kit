@@ -406,3 +406,26 @@ def must_keep(show,config,segs,keep,selected=None):
                 hits.append(report(a,b))
         lines.append('必ず残す「'+phrase+'」　'+(' ／ '.join(dict.fromkeys(hits)) if hits else '見つかりません。聴いて確かめてください。'))
     return lines
+
+
+def brief_kept(lines):
+    grouped={}
+    for line in lines:
+        title,sep,text=line.partition('」　')
+        if not sep:
+            grouped.setdefault(line,[])
+            continue
+        first,*rest=text.split(' ／ 正 ')
+        grouped.setdefault(title+'」',[]).extend([first]+['正 '+s for s in rest])
+    result=[]
+    for title,items in grouped.items():
+        if not items:
+            result.append(title)
+            continue
+        missing=[s for s in items if '残っています（プレビュー ' not in s]
+        if not missing:
+            result.append(f'{title}は{len(items)}件すべて残っています。')
+        else:
+            result.append(f'{title}は{len(items)}件中{len(items)-len(missing)}件がすべて残っています。')
+            result.extend(title+'　'+s for s in missing)
+    return result

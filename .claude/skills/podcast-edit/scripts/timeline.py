@@ -3,6 +3,13 @@ import xml.etree.ElementTree as ET
 from sound import FPS, ff, probe, stop, save
 
 
+import re
+def project_title(folder):
+    name=folder.name
+    m=re.search(r'(?:第\s*|[#＃]|\bEP\s*)(\d+)(?:\s*回)?',name,re.I) or re.match(r'^(\d+)(?:回|[ ._-]|$)',name)
+    return m[1] if m else name
+
+
 def time(n):
     return f"{n}/{FPS}s"
 
@@ -94,7 +101,7 @@ def save_pair(d,title,tracks,marks,total):
     merged={}
     occupied={f for f,_,_,_ in marks}
     for f,n,label,color in marks:
-        if f in merged and merged[f]['color']!=color.upper():
+        if f in merged and (merged[f]['color']!=color.upper() or label.startswith('確認') or merged[f]['name'].startswith('確認')):
             # 詰めた結果同じコマに集まった異色の印だけ、近くの空きへ。
             for delta in range(1,total):
                 free=next((x for x in (f+delta,f-delta) if 0<=x<total and x not in occupied),None)
@@ -115,14 +122,14 @@ def save_pair(d,title,tracks,marks,total):
     write_xml(d,title,tracks,[(x,y['name']) for x,y in merged.items()],total)
 
 
-# この3群は採否を色で示さず、印の文面に現在の状態を残す。
-EXTRA_MARKS={'足踏み':'Purple','言葉待ち':'Purple','脱線':'Purple','発話の間':'Magenta'}
+# 演出の候補は採否を色で示さず、印の文面に現在の状態を残す。
+EXTRA_MARKS={'足踏み':'Purple','言葉待ち':'Purple','脱線':'Purple','冗長':'Purple','テンポ':'Purple','発話の間':'Magenta'}
 NOISE_MARK='Red'
 
 
 def build(d,source,paths,audio,keep,total,rows,state,m,o,marks,colors,fix,patches,c,zoom):
-    import standard,review
-    title=standard.title(o.episode)
+    if not c.get('_quality'):import review
+    title=project_title(o.episode)
     delay=round(c['MP3再生遅れ秒']*FPS)
     main=[];preview=[];labels=[];sources=[]
     if zoom:
@@ -145,6 +152,7 @@ def build(d,source,paths,audio,keep,total,rows,state,m,o,marks,colors,fix,patche
         if proposed:cut.append((a,b,k,target if v!='切る' else None))
         label='切る案' if proposed else '戻した' if v=='戻した' else '未採用'
         text=f"カット{public[n-1]} {label}：{review.kind_label(m,k,s,t)}　{reason}"
+        if getattr(o,'publish_marks',[]):text=text.split('　',1)[0]
         color=EXTRA_MARKS.get(k,c['印の色'].get(k,'Blue') if proposed else 'Yellow')
         if b>a:labels.append((a,b-a,text,color))
         marks[n-1]=(marks[n-1][0],text)
@@ -156,6 +164,12 @@ def build(d,source,paths,audio,keep,total,rows,state,m,o,marks,colors,fix,patche
         if selected=='切る':cut.append((a,b,k,None))
         colors[len(rows)+n-1]=NOISE_MARK
         labels.append((a,b-a,f'雑音{n} {name} {k} {selected} {action}',NOISE_MARK))
+    for a,b,label in getattr(o,'publish_marks',[]):
+        labels.append((a,b-a,label,'Yellow'))
+        where=sum(max(0,min(a,r)-l) for l,r in keep)
+        marks.append((min(sum(r-l for l,r in keep)-1,where),label))
+        colors.append('Yellow')
+    cut.extend((a,b,'本人指定',None) for a,b in getattr(o,'publish_cuts',[]))
     kinds={}
     cuts_out=[];repairs_out=[]
     for i,path in enumerate(paths):
@@ -189,6 +203,12 @@ def build(d,source,paths,audio,keep,total,rows,state,m,o,marks,colors,fix,patche
                 cuts_out.append(removed)
                 repairs_out.append(patched)
             elif patched['children']:out.append(patched)
+    if c.get('_quality'):
+        save_pair(d,title,main,[],total)
+        save(d/'配置.json',dict(title=title,frames=total,fps=FPS,sources=sources))
+        import drp
+        drp.export(d,source.absolute(),title,len(paths),{}, {},single=True)
+        return
     main.extend(cuts_out)
     main.extend(repairs_out)
     main.append(track('M'))
@@ -211,6 +231,7 @@ def build(d,source,paths,audio,keep,total,rows,state,m,o,marks,colors,fix,patche
     moves=None
     if getattr(o,'profile',{}).get('場所')=='別々' and len(paths)>1:
         moves=overlap.current(source,d,dict(title=title,sources=sources))
+        o.overlap_pending="moves" not in overlap.cached(source)
         overlap.display(o,source,d,dict(title=title,frames=total,sources=sources),keep,moves)
         if moves:o.overlap_note=getattr(o,'overlap_note','')+f'「{title} かぶりほどき」に{len(moves)}か所の移動を緑の印で示しました。'
-    drp.export(d,source.absolute(),title,len(paths),c.get("クリップ色",{}),kinds,moves)
+    drp.export(d,source.absolute(),title,len(paths),c.get("クリップ色",{}),kinds,moves,raw=c.get('_raw',False))

@@ -60,6 +60,11 @@ def inspect(raw,processed,name):
 
 
 def generate(paths,source,d,m,c,total):
+    if c.get('_raw'):
+        import shutil
+        for i in range(1,len(paths)+1):
+            shutil.copy2(source/f'処理済{i:02d}.wav',d/f'補修用{i:02d}.wav')
+        return dict(音量調整dB=[0]*len(paths),推定数=0,候補=[])
     aligned=sync.materialize(paths,d.parent/'補修同期',m.get('同期'))
     gains=[]
     found=[]

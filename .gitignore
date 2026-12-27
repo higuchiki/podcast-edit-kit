@@ -40,3 +40,6 @@ __pycache__/
 
 # 回別の判断提出ファイル
 /提出用/
+
+!/共通/利用.json
+/.claude/skills/podcast-setup/installed.json

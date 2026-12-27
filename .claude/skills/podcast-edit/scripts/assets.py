@@ -1,7 +1,6 @@
 """同期・仕上げ・録画の固定部分と、選択で変わる部分を分離する。"""
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-import repair
 import sound, sync, storage, timeline, shutil
 
 def valid(d,phase,name):
@@ -65,6 +64,7 @@ def audio_key(d,c):
             sound.stop('前回の受取音声とは処理設定が違います。送り直すと再び枠を使います。再送前に残り枠と本人の了解を確認してください。')
         if not auphonic.cached(d,key,len(m['素材'])):sound.stop('Auphonicの確認済み音声が必要です。未送信なら枠の確認、依頼済みなら状態確認をしてください。')
         return ['Auphonic',sound.digest(d/'測定.json'),c['_cloud'],sound.digest(d/auphonic.META)]
+    if c.get('_raw'):return ['原音',sound.digest(d/'測定.json')]
     legacy=int(m['長さ']*sound.FPS+1e-6)
     # 旧版で末尾の1フレームを落とした場合だけ処理済み音声の再利用を解除。
     extra=[full_frames(m)] if legacy!=full_frames(m) else []
@@ -72,6 +72,7 @@ def audio_key(d,c):
 
 
 def render(paths,source,d,m,c,keep,reductions,zoom,phase,full,patches,state,masters,verified=False):
+    import repair
     cloud='_cloud' in c
     scratch=d.parent if cloud else d
     old=sound.read(source/'再利用.json') if valid(source,'編集','再利用.json') else {}
@@ -149,11 +150,11 @@ def render(paths,source,d,m,c,keep,reductions,zoom,phase,full,patches,state,mast
         list(pool.map(splice,changed))
     if remix:
         mix=d.parent/'合計.wav'
-        sound.mix(final,mix)
+        sound.mix(final,mix,bool(c.get('_raw')))
         total=d/'仕上がり.wav'
         value,peak=sound.levels(mix)
         adjust=bool(patches) and (abs(value-c['目標ラウドネス'])>0.9 or peak>c['ピーク上限'])
-        if '_cloud' in c or adjust:
+        if '_cloud' in c or (adjust and not c.get('_raw')):
             # カット後の合計だけを微調整する。話者ごとの再処理はしない。
             gain=c['目標ラウドネス']-value
             ceiling=10**((c['ピーク上限']-.65)/20)
@@ -175,11 +176,16 @@ def render(paths,source,d,m,c,keep,reductions,zoom,phase,full,patches,state,mast
             mp3=pool.submit(sound.ff,'-i',total,'-b:a','128k',d/'試し聴き.mp3')
             after=list(pool.map(measure,range(len(paths)+1)))
             mp3.result()
-        if patches:
+        if c.get('_raw'):pass
+        elif patches:
             loud,peak=sound.levels(total)
             if abs(loud-c['目標ラウドネス'])>1 or peak>c['ピーク上限']:sound.stop('補修後の音量またはピークが目標外です。前の結果を残しました。')
         elif peak>0:sound.stop('音割れのおそれがあるため前回の結果を保ちました')
-        sound.report(d,[p.name for p in paths],meta['before'],after,c['目標ラウドネス'],c['ピーク上限'])
+        if c.get('_raw'):
+            note=f"確認用は声の平均ミックス（{after[-1][0]:.1f} LUFS）。切り口に短いフェードがあります。配信用の音量調整はしていません。"
+            sound.save(d/'判定.json',dict(names=[p.name for p in paths],before=meta['before'],after=after,rows=[],summary=[note],checks=[]))
+            (d/'判定表.md').write_text(note+'\n',encoding='utf8')
+        else:sound.report(d,[p.name for p in paths],meta['before'],after,c['目標ラウドネス'],c['ピーク上限'])
     encoded={}
     if cloud:
         pad=round(c['MP3再生遅れ秒']*sound.FPS)
