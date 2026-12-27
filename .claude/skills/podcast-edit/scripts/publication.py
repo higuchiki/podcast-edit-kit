@@ -78,12 +78,14 @@ def describe(ab,segs):
     text=' ／ '.join(g['speaker']+'「'+g['text']+'」' for g in segs[ab[0]:ab[1]+1])
     return review.display(a/FPS)+'〜'+review.display(b/FPS)+' '+text
 
+def notice_count(notes):
+    return f'出すと困る話の知らせは{len(notes)}件です。'+DISCLAIMER
+
 def report(progress,state,segs):
     notes=progress.get('知らせ',[])
     groups=progress.get('録り直し',[])
     choices=state.get('公開確認',{})
-    lines=['## 公開前に確かめる所（正の時刻）',DISCLAIMER]
-    if not notes:lines.append('知らせは0件です。')
+    lines=['## 公開前に確かめる所（正の時刻）',notice_count(notes)]
     for i,(ab,kind,ref) in enumerate(notes,1):
         label=f'知らせ{i}番'
         action=choices.get(label,'未確認')

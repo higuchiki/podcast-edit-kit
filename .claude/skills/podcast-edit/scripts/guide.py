@@ -431,12 +431,19 @@ def message(o,d,source,length,changes,batch,notices,sync_text,must):
                 return result,result
         reply=updated(o,d,source,length,changes,batch,notices,items,layout)
         current=summary(o,d,source,length,None,must,sync_text,items,layout,must)
-        if getattr(o,'resolve_notice',None) or getattr(o,'use_take',None):
+        import publication
+        def answers(state):
+            return {k:v for k,v in state.get('公開確認',{}).items() if k.startswith('知らせ')}
+        changed=answers(o.before)!=answers(read(d/'選択.json'))
+        action=getattr(o,'resolve_notice',None) or getattr(o,'use_take',None)
+        if action:
             edges=[n for n in notices if '録画' in n and '録音' in n]
-            reply='\n'.join([o.publish_text,*edges,reply[reply.rfind('プレビューの長さ '):]])
-        elif getattr(o,'publish_text',None):
-            import publication
-            reply+='\n'+publication.DISCLAIMER
+            text=o.publish_text
+            if action[1]=='戻す' and not changed:
+                text=text.replace(publication.notice_count(o.progress.get('知らせ',[]))+'\n','',1)
+            reply='\n'.join([text,*edges,reply[reply.rfind('プレビューの長さ '):]])
+        elif changed:
+            reply+='\n'+o.publish_text
         return reply,reply+'\n\n## 今の全体の案内\n\n'+current
     result=summary(o,d,source,length,batch,notices,sync_text,items,layout,must)
     return result,result
