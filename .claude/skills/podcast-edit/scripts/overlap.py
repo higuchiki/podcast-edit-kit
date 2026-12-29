@@ -368,9 +368,10 @@ def signature(w,d,meta):
         p=d/name if (d/name).is_file() else w/name
         raw=p.read_bytes()
         if name==meta['title']+'.otio':
-            # タイムラインの名前だけの違いで、前の版の判定をやり直させない。
+            # タイムラインの名前と _cut の音の有無だけの違いで、前の版の判定をやり直させない。
             label=lambda s:('"name": '+json.dumps(s,ensure_ascii=False)).encode()
             raw=raw.replace(label(meta['title']+timeline.EDIT),label(meta['title']),1)
+            raw=re.sub(rb'(_cut",\s*"enabled": )true',rb'\1false',raw)
         h.update(hashlib.sha256(raw).hexdigest().encode())
     return h.hexdigest()
 

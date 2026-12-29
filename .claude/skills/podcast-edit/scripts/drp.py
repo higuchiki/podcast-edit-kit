@@ -151,7 +151,7 @@ def plans(d,title,count,config,kinds,single=False):
             tr['col']=voice%2
             tr['base']=10 if tr['name'].endswith('_補修') else [4,30,2,6,8,12][voice]
             tr['colors']={}
-            if not tr['enabled']:
+            if index//count==1:  # 切る案（_cut）の列は種類ごとの色
                 for a,n,_,p in spans(tr):
                     kind=kinds.get((index%count,a))
                     tr['colors'][a]=clipcolors[config.get(kind,'Orange')]

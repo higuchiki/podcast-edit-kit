@@ -181,7 +181,7 @@ def build(d,source,paths,audio,keep,total,rows,state,m,o,marks,colors,fix,patche
         sources.append(dict(label=path.stem,file=base.name,original=f"補修用{i+1:02d}."+("flac" if base.suffix==".mp3" else "wav"),raw=repair.name,offset=offset))
         for full,out in ((True,main),(False,preview)):
             voice=track(path.stem)
-            removed=track(path.stem+'_cut',enabled=False)
+            removed=track(path.stem+'_cut')
             patched=track(path.stem+'_補修')
             pos=0
             for left,right in ([(0,total)] if full else keep):
