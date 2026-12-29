@@ -4,6 +4,7 @@ from sound import FPS, ff, probe, stop, save
 
 
 import re
+EDIT=' 編集用'
 def project_title(folder):
     name=folder.name
     m=re.search(r'(?:第\s*|[#＃]|\bEP\s*)(\d+)(?:\s*回)?',name,re.I) or re.match(r'^(\d+)(?:回|[ ._-]|$)',name)
@@ -30,7 +31,7 @@ def video_file(d,zoom,model):
     ff("-threads","2","-filter_threads","2","-xerror","-i",zoom,"-map","0:v:0","-an","-vf","fps=60,scale=1920:1080:force_original_aspect_ratio=decrease,pad=1920:1080:(ow-iw)/2:(oh-ih)/2,setsar=1"+pad,
        "-c:v","libx264","-threads","3","-preset","veryfast","-crf","17","-pix_fmt","yuv420p",video)
 
-def write_xml(d,title,tracks,marks,total):
+def write_xml(d,title,tracks,marks,total,file=None):
     # 無音の主ストーリーに各レーンを接続。空きは接続を作らず表す。
     from pathlib import Path
     sub=ET.SubElement
@@ -62,7 +63,7 @@ def write_xml(d,title,tracks,marks,total):
             pos+=n
         if pos>total:stop('タイムラインの長さが一致しません。')
     for frame,label in marks:sub(parent,'marker',start=time(frame),duration=time(1),value=label)
-    (d/(title+'.fcpxml')).write_bytes(b'<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE fcpxml>\n'+ET.tostring(root,encoding="utf-8"))
+    (d/((file or title)+'.fcpxml')).write_bytes(b'<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE fcpxml>\n'+ET.tostring(root,encoding="utf-8"))
 
 
 
@@ -96,7 +97,7 @@ def put(tr,pos,item,n):
     tr['_end']=pos+n
 
 
-def save_pair(d,title,tracks,marks,total):
+def save_pair(d,title,tracks,marks,total,name=None):
     # 同じ位置の印は統合し、すべての番号を保持。
     merged={}
     occupied={f for f,_,_,_ in marks}
@@ -118,8 +119,8 @@ def save_pair(d,title,tracks,marks,total):
         tr.pop('_end',None)
         mono(tr)
     stack=dict(OTIO_SCHEMA='Stack.1',children=tracks,markers=[merged[x] for x in sorted(merged)])
-    save(d/(title+'.otio'),dict(OTIO_SCHEMA='Timeline.1',name=title,global_start_time=rational(0),tracks=stack))
-    write_xml(d,title,tracks,[(x,y['name']) for x,y in merged.items()],total)
+    save(d/(title+'.otio'),dict(OTIO_SCHEMA='Timeline.1',name=name or title,global_start_time=rational(0),tracks=stack))
+    write_xml(d,name or title,tracks,[(x,y['name']) for x,y in merged.items()],total,title)
 
 
 # 演出の候補は採否を色で示さず、印の文面に現在の状態を残す。
@@ -171,7 +172,7 @@ def build(d,source,paths,audio,keep,total,rows,state,m,o,marks,colors,fix,patche
         colors.append('Yellow')
     cut.extend((a,b,'本人指定',None) for a,b in getattr(o,'publish_cuts',[]))
     kinds={}
-    cuts_out=[];repairs_out=[]
+    cuts_out={True:[],False:[]};repairs_out={True:[],False:[]}
     for i,path in enumerate(paths):
         base=source/audio[i].name
         offset=delay if base.suffix=='.mp3' else 0
@@ -199,18 +200,16 @@ def build(d,source,paths,audio,keep,total,rows,state,m,o,marks,colors,fix,patche
                         put(tr,pos,chosen,b-a)
                     pos+=b-a
             out.append(voice)
-            if full:
-                cuts_out.append(removed)
-                repairs_out.append(patched)
-            elif patched['children']:out.append(patched)
+            cuts_out[full].append(removed)
+            repairs_out[full].append(patched)
     if c.get('_quality'):
         save_pair(d,title,main,[],total)
         save(d/'配置.json',dict(title=title,frames=total,fps=FPS,sources=sources))
         import drp
         drp.export(d,source.absolute(),title,len(paths),{}, {},single=True)
         return
-    main.extend(cuts_out)
-    main.extend(repairs_out)
+    # 編集用もプレビューも、全話者の声・_cut・_補修を空でも同じ順に残す。
+    for full,out in ((True,main),(False,preview)):out.extend(cuts_out[full]+repairs_out[full])
     main.append(track('M'))
     import overlap
     if c.get('片側ミュート候補'):
@@ -224,7 +223,7 @@ def build(d,source,paths,audio,keep,total,rows,state,m,o,marks,colors,fix,patche
                     colors=colors+[col]
                     break
                 pos+=r-l
-    save_pair(d,title,main,labels,total)
+    save_pair(d,title,main,labels,total,title+EDIT)
     save_pair(d,title+' プレビュー',preview,[(x,1,label,col) for (x,label),col in zip(marks,colors)],sum(b-a for a,b in keep))
     save(d/'配置.json',dict(title=title,frames=total,fps=FPS,sources=sources))
     import drp

@@ -140,13 +140,11 @@ def asset(p,file,folder):
 def plans(d,title,count,config,kinds,single=False):
     for full,name in ((True,title),(False,title+' プレビュー')):
         if single and not full:return
-        t=sound.read(d/(name+'.otio'))['tracks']
+        saved=sound.read(d/(name+'.otio'));t=saved['tracks']
         if t['children'][0]['kind']!='Video':t['children'].insert(0,dict(name='',enabled=True,children=[]))
-        voice=-1
         for index,tr in enumerate(t['children'][1:]):
             if full and index==count*3:tr['col']=None;continue
-            if full:voice=index%count
-            elif not tr['name'].endswith('_補修'):voice+=1
+            voice=index%count
             tr['col']=voice%2
             tr['base']=10 if tr['name'].endswith('_補修') else [4,30,2,6,8,12][voice]
             tr['colors']={}
@@ -154,20 +152,21 @@ def plans(d,title,count,config,kinds,single=False):
                 for a,n,_,p in spans(tr):
                     kind=kinds.get((index%count,a))
                     tr['colors'][a]=clipcolors[config.get(kind,'Orange')]
-        yield name,t
+        yield saved['name'],t
 
 def media_metadata(name):
     block=_pbpack([(2,2,_pbpack([(1,0,key),(2,2,val)])) for key,val in [(215,name.encode()),(422,b'')]])
     return _pbpack([(2,2,struct.pack('>II',1000001,len(block))+block)])
 
-def build(plan,d,work):
+def build(plan,d,work,title=None):
+    title=title or plan[0][0]
     doc=ET.Element('Project')
     for n in [pj,mp,'Gallery.xml']:doc.append(xml(base[n]))
     project,mpool,gallery=fresh(doc)
     out={'Gallery.xml':encode(gallery)}
-    setv(project,'ProjectName',plan[0][0])
+    setv(project,'ProjectName',title)
     for x in project.iter('Name'):
-        if x.text and x.text.endswith('.Cfg'):x.text=plan[0][0]+'.Cfg'
+        if x.text and x.text.endswith('.Cfg'):x.text=title+'.Cfg'
     handles=project.find('TimelineHandleVec')
     handles[:]=[]
     vec=mpool.find('MediaVec')
@@ -219,7 +218,7 @@ def build(plan,d,work):
         out[seqref(seq)]=encode(container)
     out[mp]=encode(mpool);out[pj]=encode(project)
     return out
-def verify(data,plan,d,m):
+def verify(data,plan,d,m,title=None):
     roots=[xml(v) for v in data.values()]
     ids=[value(x) for root in roots for x in root.iter() if value(x)]
     assert len(set(ids))==len(ids)
@@ -241,7 +240,7 @@ def verify(data,plan,d,m):
             assert attr['SampleRate']==48000 and attr['NumChannels']==1 and attr['Duration']>0,'話者素材の形式'
             assert attr['CodecName']=={'.mp3':'MP3','.wav':'Linear PCM','.flac':'FLAC'}[p.suffix],'話者素材の種類'
         refs[value(el[0])]=p
-    assert pr.findtext("CurrentTimelineIndex")=="0" and pr.findtext("ProjectName")==plan[0][0]
+    assert pr.findtext("CurrentTimelineIndex")=="0" and pr.findtext("ProjectName")==(title or plan[0][0])
     ls={x[0].findtext('BlobOwner'):x[0] for x in pr.find('.//LocableBlobSet')}
     nodes=list(pool.iter('Sm2Timeline'))
     assert [value(x) for x in nodes]==[el.text for el in pr.find('TimelineHandleVec')]
@@ -321,12 +320,12 @@ def export(d,work,title,count,config,kinds,moves=None,*,single=False,raw=False):
         if raw:
             for _,layout in plan:
                 for tr in layout['children'][1:]:tr['col']=None
-        data=build(plan,d,work)
+        data=build(plan,d,work,title)
         path=d/(title+'.drp')
         with path.open('xb') as f:f.write(archive(data))
         result=read(path)
         assert result==data,'保存後に内容が変わりました'
-        paths=verify(result,plan,d,work)
+        paths=verify(result,plan,d,work,title)
         from resolve_scan import inspect_data
         inspect_data(result,paths)
     except Exception as e:

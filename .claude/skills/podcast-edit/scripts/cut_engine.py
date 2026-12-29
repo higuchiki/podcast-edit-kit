@@ -309,7 +309,7 @@ def render(o,paths,source,d,c,zoom):
     o.edges=set()
     edge_notes={}
     for a,b in o.partial:
-        edge_notes[a]=f'正 {sound.clock_text(a/FPS,2)}〜{sound.clock_text(b/FPS,2)} は一部の人だけ録音があるため自動では切りません。'
+        edge_notes[a]=f'編集用 {sound.clock_text(a/FPS,2)}〜{sound.clock_text(b/FPS,2)} は一部の人だけ録音があるため自動では切りません。'
         if zoom and review.recorded(zoom,m['同期'],a/FPS,b/FPS):
             edge_notes[a]+='録画にはこの間も音があります。個別録音にない声を使うには元の録画の音が必要です。'
     o.warnings={}

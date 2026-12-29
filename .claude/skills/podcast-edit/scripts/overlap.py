@@ -366,7 +366,12 @@ def signature(w,d,meta):
     h=hashlib.sha256(repr((DETECT,CHOICE,MOVE)).encode())
     for name in [meta['title']+'.otio','配置.json','文字起こし.json']+[s['file'] for s in meta['sources']]:
         p=d/name if (d/name).is_file() else w/name
-        h.update(digest(p).encode())
+        raw=p.read_bytes()
+        if name==meta['title']+'.otio':
+            # タイムラインの名前だけの違いで、前の版の判定をやり直させない。
+            label=lambda s:('"name": '+json.dumps(s,ensure_ascii=False)).encode()
+            raw=raw.replace(label(meta['title']+timeline.EDIT),label(meta['title']),1)
+        h.update(hashlib.sha256(raw).hexdigest().encode())
     return h.hexdigest()
 
 def cached(w):
@@ -491,14 +496,14 @@ def summary(state,keep=None,full=False,valid=None):
         if skipped:lines.append(f'前の確認箇所のうち{skipped}件は今の配置で照合できません。')
         reasons.clear()
     if checks:
-        lines.append(f'聴いて確認してほしい所は{len(checks)}件です。正は切る前、プレビューは詰めた後の時刻です。')
+        lines.append(f'聴いて確認してほしい所は{len(checks)}件です。編集用は切る前、プレビューは詰めた後の時刻です。')
         for c in sorted((r for r in state['items'] if r['no'] in checks),key=lambda r:r['a'])[:None if full else 3]:
             a,b=c['a'],c['b']
             clock=lambda x:sound.clock_text(x/FPS,2)
             preview=lambda x:sum(max(0,min(x,r)-l) for l,r in keep) if keep is not None else x
             x,y=preview(a),preview(b)
             at=clock(x)+'〜'+clock(y) if x<y else 'カット内（つなぎ目 '+clock(x)+'）'
-            lines.append(f"正 {clock(a)}〜{clock(b)} ／ プレビュー {at}　{checks[c['no']]}")
+            lines.append(f"編集用 {clock(a)}〜{clock(b)} ／ プレビュー {at}　{checks[c['no']]}")
         if not full and len(checks)>3:lines.append('続きは同じ回の「作業/一覧.md」にあります。')
     if reasons and full:lines.append('動かさなかった理由　'+'、'.join(f'{r} {n}件' for r,n in reasons.items()))
     return '\n'.join(lines)
@@ -551,7 +556,7 @@ def run(o):
     meta=read(w/'配置.json')
     if len(meta['sources'])<2:stop('話者が2人以上の回で使います。')
     name=meta['title']+'.otio'
-    if not assets.valid(w,'編集',name):stop('正の記録が変わりました。')
+    if not assets.valid(w,'編集',name):stop('編集用の記録が変わりました。')
     for s in meta['sources']:
         if not assets.valid(w,'音源' if s['file'].startswith('処理済') else '編集',s['file']):stop('話者の音声を再確認してください。')
     key=signature(w,w,meta)

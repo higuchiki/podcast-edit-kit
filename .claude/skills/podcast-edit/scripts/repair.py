@@ -143,7 +143,7 @@ def describe(d,number=None,short=False):
         for l,r in keep:
             if a<r and b>l:parts.append(stamp((pos+max(a,l)-l)/FPS,(pos+min(b,r)-l)/FPS))
             pos+=r-l
-        return ('、'.join(parts) or 'カット内')+'（正 '+stamp(a/FPS,b/FPS)+'）'
+        return ('、'.join(parts) or 'カット内')+'（編集用 '+stamp(a/FPS,b/FPS)+'）'
     rows=data['指定']
     if number is not None and not 1<=number<=len(rows):stop('補修番号を確認してください。')
     lines=[]

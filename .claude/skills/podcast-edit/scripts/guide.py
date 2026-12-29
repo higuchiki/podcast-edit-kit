@@ -224,7 +224,7 @@ def save_lists(d,overlap_list=None,details=()):
     lines.extend(details)
     if overlap_list:lines+=['## かぶりほどき',overlap_list]
     fixes=repair.describe(d)
-    if fixes:lines+=['## 補修（時刻はプレビュー、括弧内は正）',*fixes]
+    if fixes:lines+=['## 補修（時刻はプレビュー、括弧内は編集用）',*fixes]
     (d/'一覧.md').write_text('\n\n'.join(lines)+'\n',encoding='utf8')
     (d/'間の要約.md').write_text(listing(items,'gap',False)+'\n',encoding='utf8')
 
@@ -252,7 +252,7 @@ def status(o):
         return
     if o.repair is not None or o.kind in ('repair','補修'):
         if not (d/'補修.json').exists():stop('補修を確認するには書き出し直してください。')
-        print('時刻はプレビュー、括弧内は正（切る前の長さの版）です。')
+        print('時刻はプレビュー、括弧内は編集用（切る前の長さの版）です。')
         print('\n'.join(repair.describe(d,o.repair)) or '補修の指定・候補はありません。')
         return
     items=catalog(d)
@@ -340,9 +340,9 @@ def brief(x,segs=()):
             if len(''.join(context))>len(excerpt):
                 excerpt=''.join(context)
                 text='付近の『'+review.excerpt(excerpt,(g for g in segs if g['end']>x['start']))+'』'
-                return x['label']+'（正 '+clock_text(x['start'])+text+'）'
+                return x['label']+'（編集用 '+clock_text(x['start'])+text+'）'
         text='『'+review.excerpt(excerpt,(g for g in segs if g['end']>x['start']))+'』' if excerpt else x['種類']
-    return x['label']+'（正 '+clock_text(x['start'])+'の'+text+'）'
+    return x['label']+'（編集用 '+clock_text(x['start'])+'の'+text+'）'
 
 
 def breakdown(items,total=None):
@@ -370,7 +370,7 @@ def initial(items,segs):
             gone=' ／ '.join('「'+q+'」' for q in quotes if q) or words(x)
             reason=x['理由'] or x['種類']
             out.append(f"{x['label']}　{span(x['a'],x['b'])}　{gone}　{x['種類']}（{reason}）")
-    if out:out.insert(0,'話の中で切った所（正の時刻）')
+    if out:out.insert(0,'話の中で切った所（編集用の時刻）')
     return out
 
 
@@ -453,9 +453,9 @@ def summary(o,d,source,length,batch,notices,sync_text,items,layout,must):
     multi=len(layout['sources'])>1
     active=[x for x in items.values() if x['selected']]
     lines=[f'「{o.episode.name}」編集の準備ができました。プレビュー（間を詰めた確認用）の長さは'+clock_text(length/FPS)+'です。',
-           '正は切る前の長さで手仕上げする版、プレビューは間を詰めた版です。']
+           '編集用は切る前の長さで手仕上げする版、プレビューは間を詰めた版です。']
     if getattr(o,'confirmed',[]):
-        lines.append('\n## 自動で切った失敗（正の時刻）')
+        lines.append('\n## 自動で切った失敗（編集用の時刻）')
         segs=read(source/'文字起こし.json')
         for n,r in o.confirmed:
             a,b=[round(t*FPS) for t in r[:2]]
@@ -486,8 +486,8 @@ def summary(o,d,source,length,batch,notices,sync_text,items,layout,must):
     title=layout['title']
     folder=str(Path(source.parent.name)/source.name).replace('*','&#42;')
     lines.extend(['\n## 次にすること\n',
-        f'Resolve 21.1以降のプロジェクトマネージャーで「プロジェクトを読み込み」を選び、「{folder}/{title}.drp」を開きます。',
-        f'すぐ聴くには「{title} プレビュー」、手で仕上げるには「{title}」を開きます。',
+        f'Resolve 21.1以降のプロジェクトマネージャーで「読み込み」を選び、「{folder}/{title}.drp」を開きます。',
+        f'すぐ聴くには「{title} プレビュー」、手で仕上げるには「{title} 編集用」を開きます。',
         '試し聴き.mp3 は確認用です。完成品はResolveで声の仕上げを通します。「書き出し方を教えて」と頼んでください。'])
     if getattr(o,'profile',{}).get('用途')=='カットだけ':
         lines[-1]='声とマスターは効果なしです。補修用は同期後の原音と同じです。雑音は指定した所だけ下げます。書き出し時は音量の正規化をオフにしてください。'
@@ -526,8 +526,8 @@ def needs_check(items):
         last=x.get('消える最後の発言') or x.get('後の発言','')
         quote=first if first==last and len(first)<=46 else ' … '.join(v for v in (first[:22],last[-22:]) if v)
         detail='　'.join(v for v in (why or x.get('種類',''),quote,'注意　'+reason if reason not in why else '') if v)
-        entries.append(f"{x['label']}　正 {clock_text(x['a']/FPS,2)}から{seconds(x['b']-x['a'])}　{detail}")
-    return ('切る前に確認する候補（正は切る前の時刻）\n'+'\n'.join(entries)) if entries else ''
+        entries.append(f"{x['label']}　編集用 {clock_text(x['a']/FPS,2)}から{seconds(x['b']-x['a'])}　{detail}")
+    return ('切る前に確認する候補（編集用は切る前の時刻）\n'+'\n'.join(entries)) if entries else ''
 
 
 def new_background(actions,previous):
@@ -596,4 +596,4 @@ def updated(o,d,source,length,changes,batch,notes,items,layout):
     path=Path(source.parent.name)/source.name
     lines.append(f'全体は {path}/案内.md、一覧は {path}/一覧.md です。')
     answer='\n'.join(lines)
-    return answer.replace('正 ','正（切る前の長さの版） ',1) if '正 ' in answer else answer
+    return answer.replace('編集用 ','編集用（切る前の長さの版） ',1) if '編集用 ' in answer else answer

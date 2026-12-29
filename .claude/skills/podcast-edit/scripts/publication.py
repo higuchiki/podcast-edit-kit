@@ -85,14 +85,14 @@ def report(progress,state,segs):
     notes=progress.get('知らせ',[])
     groups=progress.get('録り直し',[])
     choices=state.get('公開確認',{})
-    lines=['## 公開前に確かめる所（正の時刻）',notice_count(notes)]
+    lines=['## 公開前に確かめる所（編集用の時刻）',notice_count(notes)]
     for i,(ab,kind,ref) in enumerate(notes,1):
         label=f'知らせ{i}番'
         action=choices.get(label,'未確認')
         lines.append(f'{label}（{action}） {describe(ab,segs)}　{WHY[kind]}。')
         if ref:lines.append('照合先　'+describe(ref,segs))
     if notes:lines.append('「知らせ1番を切って」「知らせ1番は問題ない」「知らせ1番を戻して」のように頼めます。')
-    if groups:lines.append('## 録り直し（正の時刻）')
+    if groups:lines.append('## 録り直し（編集用の時刻）')
     for i,group in enumerate(groups,1):
         label=f'録り直し{i}組'
         take=choices.get(label)

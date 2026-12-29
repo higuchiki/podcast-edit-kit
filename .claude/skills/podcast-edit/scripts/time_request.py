@@ -14,7 +14,7 @@ def pieces(keep,total):
     if prev<total:yield prev,total,pos,False
 
 def translate(keep,total,mode,start,end):
-    if mode not in ('正','プレビュー'):stop('正と試し聴き（プレビュー）のどちらの時刻ですか？')
+    if mode not in ('正','プレビュー'):stop('編集用と試し聴き（プレビュー）のどちらの時刻ですか？')
     limit=total if mode=='正' else sum(b-a for a,b in keep)
     if not 0<=start<end<=limit:stop('その版の範囲内で、開始と終了を指定してください。')
     for a,b,p,on in pieces(keep,total):
@@ -125,7 +125,7 @@ def cut_plan(o,d,segs,m,keep,total,mode,a,b):
                 extra=(a,finish)
                 options.append(extra)
         break
-    lines=['正（切る前の長さの版）とプレビュー（詰めた後）の時刻です。全員分を切ります。']
+    lines=['編集用（切る前の長さの版）とプレビュー（詰めた後）の時刻です。全員分を切ります。']
     actions=[]
     public=choices.numbers(o.before)
     for i,(x,y) in enumerate(options,1):
@@ -156,7 +156,7 @@ def cut_plan(o,d,segs,m,keep,total,mode,a,b):
             v=f/FPS
             return (f'{v:.1f}' if abs(round(v,1)-v)<.001 else f'{v:.2f}')+'秒'
         change=('＋' if delta>0 else '−' if delta<0 else '±')+length(abs(delta))
-        lines.append(f'案{i}　{title}　指定{length(b-a)}→{length(y-x)}（{change}）　正 {original} ／ プレビュー {stamp(parts[0][2])}〜{stamp(parts[-1][3])}')
+        lines.append(f'案{i}　{title}　指定{length(b-a)}→{length(y-x)}（{change}）　編集用 {original} ／ プレビュー {stamp(parts[0][2])}〜{stamp(parts[-1][3])}')
         gone=' ／ '.join((who or '')+'「'+''.join(words)+'」' for who,words in deleted.items()) or '丸ごと消える語はありません'
         lines.append('消える言葉　'+gone+('　'+'、'.join(dict.fromkeys(risks)) if risks else ''))
         prior=neighbours(segs,start,keep,True)
@@ -188,7 +188,7 @@ def plan(o,d,paths):
         if o.speaker:stop('時刻でのカットは全員分です。話者を指定せずに確認してください。')
         return cut_plan(o,d,segs,m,keep,total,mode,a,b)
     pairs=list(translate(keep,total,mode,a,b))
-    lines=['正（切る前の長さの版）と試し聴き・プレビュー（前に詰めた後）の位置です。']
+    lines=['編集用（切る前の長さの版）と試し聴き・プレビュー（前に詰めた後）の位置です。']
     if o.speaker and op!='補修':stop('話者だけを切る操作ではありません。全員を切るか確認してください。')
     spans=[(a,b)] if mode=='正' else [(l,r) for l,r,_,_ in pairs]
     if op=='戻す':
@@ -202,7 +202,7 @@ def plan(o,d,paths):
             if not (l<b and a<r if mode=='正' else a<=p<b or p==b==sum(t-s for s,t in keep)):continue
             targets.append(x['label'])
             (o.reset_noise if x['group']=='雑音' else o.restore).append(x['n'])
-        if not targets:stop('その範囲に切れ目がありません。正の時刻か番号で指定してください。')
+        if not targets:stop('その範囲に切れ目がありません。編集用の時刻か番号で指定してください。')
         lines.append('指定にかかる次の番号を範囲全体で戻します。'+'、'.join(targets))
         pairs=[]
         for label in targets:
@@ -217,7 +217,7 @@ def plan(o,d,paths):
     for l,r,u,v in pairs:
         first,last,risk=review.inspect([l/FPS,r/FPS,'本人指定','候補'],segs,m)
         when=stamp(u)+'〜'+stamp(v) if u<v else 'カット済み（つなぎ目 '+stamp(u)+'）'
-        lines.append(f'正 {stamp(l)}〜{stamp(r)} ／ プレビュー {when}　'+first[:48]+(' … '+last[:48] if last!=first else ''))
+        lines.append(f'編集用 {stamp(l)}〜{stamp(r)} ／ プレビュー {when}　'+first[:48]+(' … '+last[:48] if last!=first else ''))
         if risk:lines.append('重なりの推定　'+risk)
     key=[str(o.episode),o.at,o.speaker,lines,keep,o.config,[digest(d/name) for name in ('判断.json','編集履歴.json','文字起こし.json','選択.json','測定.json')]]
     code=hashlib.sha256(json.dumps(key,sort_keys=True).encode()).hexdigest()[:20]

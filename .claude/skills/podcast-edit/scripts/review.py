@@ -376,7 +376,7 @@ def must_keep(show,config,segs,keep,selected=None):
         dst=sum(max(0,min(y,a)-x) for x,y in keep)
         mark=('残っています（プレビュー '+sound.clock_text(dst/sound.FPS)+'）' if left and left==b-a else
               '一部が切れています。確認してください' if left else '残っていません。確認してください')
-        return '正 '+sound.clock_text(a/sound.FPS)+'　'+mark
+        return '編集用 '+sound.clock_text(a/sound.FPS)+'　'+mark
     for role in roles:
         if role not in selected and segs:
             lines.append('必ず残す「'+role+'」はまだ発言を選んでいません。文章の再確認が必要です。')
@@ -415,8 +415,8 @@ def brief_kept(lines):
         if not sep:
             grouped.setdefault(line,[])
             continue
-        first,*rest=text.split(' ／ 正 ')
-        grouped.setdefault(title+'」',[]).extend([first]+['正 '+s for s in rest])
+        first,*rest=text.split(' ／ 編集用 ')
+        grouped.setdefault(title+'」',[]).extend([first]+['編集用 '+s for s in rest])
     result=[]
     for title,items in grouped.items():
         if not items:
