@@ -2,7 +2,7 @@
 import io,re,zipfile,struct
 from xml.sax.saxutils import escape
 from pathlib import Path
-from drp import xml,read,asset,value,blob,uid,mp,pj,rd,ET,seqref,seq0
+from drp import xml,read,asset,value,blob,uid,mp,pj,rd,ET,seqref,seq0,timemap,parts
 from resolve_scan import inspect_data
 from sound import stop
 import programs
@@ -62,7 +62,8 @@ def repair(path,d,meta,identify):
     pool=xml(src[mp])
     mapping={value(t):t.findtext('Name') for file,b in src.items() if file.endswith('MpFolder.xml') for t in xml(b).iter('Sm2MpAudioClip')}
     edits={k:[] for k in src}
-    added={};targets={};allowed=set()
+    added={};targets={};allowed=set();sizes={}
+    seed=parts.findtext('Sm2TiAudioClip/MediaTimemapBA')
     for file,b in src.items():
         if not file.startswith('SeqContainer/') or not file.endswith('.xml'):continue
         for tr in blocks(b,b'Sm2TiTrack'):
@@ -82,6 +83,10 @@ def repair(path,d,meta,identify):
                     if size!=meta['frames']:stop('補修用の音声の長さが違います。')
                     added[p]=ref;allowed.add(p)
                 change=dict(Name=p.name,MediaFilePath=str(p),MediaRef=value(added[p]),In=start)
+                # 前の版の値と、差し替え前の素材の長さのままの値だけを直す。速さを変えた片は触らない。
+                f=d/row['file']
+                if f not in sizes:sizes[f]=timemap(asset(f,f,value(pool))[1])
+                if c.findtext('MediaTimemapBA') in (seed,sizes[f]):change['MediaTimemapBA']=timemap(meta['frames'])
                 new=item[0]
                 for key,v in change.items():new=field(new,key,v)
                 if value(c) in targets:stop('補修する部分のIDが重複しています。')

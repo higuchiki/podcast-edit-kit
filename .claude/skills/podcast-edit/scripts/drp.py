@@ -20,6 +20,9 @@ def fields(x):return rd.parse_fieldsblob(blob(x))
 def seqref(x):return 'SeqContainer/'+fields(x)['SeqRef']+'.xml'
 def value(x):return x.get('DbId')
 def extent(frames):return struct.pack('<dd',0,frames/60)
+def timemap(frames):
+    # 素材の最後のコマの秒。短いままだと、Resolveで範囲を詰めたときに片の前半が欠ける。
+    return (b'\x02'+struct.pack('>d',max(0,frames-1)/60)).hex()
 
 def fresh(x):
     a=copy.deepcopy(x)
@@ -203,6 +206,7 @@ def build(plan,d,work,title=None):
                 ET.SubElement(items,'Element').append(c)
                 setv(c,'Name',p.name);setv(c,'MediaRef',refs[p][0]);setv(c,'MediaFilePath',p)
                 setv(c,'Start',a);setv(c,'Duration',n);setv(c,'In',offset or '')
+                setv(c,'MediaTimemapBA',timemap(refs[p][1]))
                 length=max(length,a+n)
                 if index:
                     setv(c,'VirtualAudioTrackBA',rd.virtual_audio(bytes.fromhex(c.findtext('VirtualAudioTrackBA')),1).hex())
@@ -227,7 +231,7 @@ def verify(data,plan,d,m,title=None):
             if x.text and x.tag in ('MpFolder','Sequence','Parent','MpTimelineClip','MediaPool','MediaRef','BlobOwner','pActive') and re.fullmatch('[a-f0-9-]{36}',x.text):
                 assert x.text in ids,x.tag
     pr=xml(data[pj]);pool=xml(data[mp])
-    refs={}
+    refs={};sizes={}
     for el in pool.find('MediaVec'):
         if el[0].tag=='Sm2MpTimelineClip':continue
         p=m/el[0].findtext('Name')
@@ -239,6 +243,8 @@ def verify(data,plan,d,m,title=None):
             attr=rd.parse_fieldsblob(bytes.fromhex(el[0].findtext('.//TracksBA'))[23:])
             assert attr['SampleRate']==48000 and attr['NumChannels']==1 and attr['Duration']>0,'話者素材の形式'
             assert attr['CodecName']=={'.mp3':'MP3','.wav':'Linear PCM','.flac':'FLAC'}[p.suffix],'話者素材の種類'
+            sizes[p]=attr['Duration']/800
+        else:sizes[p]=rd.parse_fieldsblob(bytes.fromhex(el[0].findtext('.//Time')))['NumFrames']
         refs[value(el[0])]=p
     assert pr.findtext("CurrentTimelineIndex")=="0" and pr.findtext("ProjectName")==(title or plan[0][0])
     ls={x[0].findtext('BlobOwner'):x[0] for x in pr.find('.//LocableBlobSet')}
@@ -289,6 +295,7 @@ def verify(data,plan,d,m,title=None):
             for item in tr.find('Items'):
                 c=item[0];path=Path(c.findtext('MediaFilePath'))
                 assert path==refs[c.findtext('MediaRef')]
+                assert c.findtext('MediaTimemapBA')==timemap(sizes[path]),'素材の終わりの位置'
                 actual.append((int(c.findtext('Start')),int(c.findtext('Duration')),int(c.findtext('In') or 0),path))
                 if index:
                     a=rd.parse_fieldsblob(bytes.fromhex(c.findtext('VirtualAudioTrackBA')))
